@@ -43,6 +43,9 @@ Caller ──► Twilio number or web page ──► /incoming-call ──► (m
 
 ## Setup
 
+New to Twilio or OpenAI? Follow **[docs/SETUP.md](docs/SETUP.md)**, which covers every key
+and console screen step by step. The short version:
+
 You need a Twilio account with one voice-capable number, an OpenAI API key, Node 20.10+,
 and a public HTTPS hostname (ngrok for local use, or any host such as Railway or Fly).
 
@@ -79,8 +82,9 @@ and a public HTTPS hostname (ngrok for local use, or any host such as Railway or
 Browser audio travels to Twilio as Opus (wideband). The translation leg is still 8 kHz
 µ-law, because that's what Media Streams carry, so quality is similar to a phone call.
 
-> If you use a trial Twilio account, a phone `FORWARD_TO` must be a Verified Caller ID, and
-> calls play a trial message first.
+> **A Twilio trial account won't work.** Trial accounts block `<Stream>` (the call
+> audio feed), `<Dial><Client>`, and outbound calls with your own TwiML. Upgrade first.
+> For every key, step by step, see **[docs/SETUP.md](docs/SETUP.md)**.
 
 ## Tips for good translation
 
