@@ -15,8 +15,13 @@ export enum NodeEnv {
 if (!process.env.PUBLIC_HOST && process.env.NGROK_DOMAIN) {
   process.env.PUBLIC_HOST = process.env.NGROK_DOMAIN;
 }
+// FORWARD_TO_NUMBER was the original name of FORWARD_TO.
+if (!process.env.FORWARD_TO && process.env.FORWARD_TO_NUMBER) {
+  process.env.FORWARD_TO = process.env.FORWARD_TO_NUMBER;
+}
 
 const E164 = '^\\+[1-9]\\d{6,14}$';
+const CLIENT = '^client:[A-Za-z0-9_-]{1,64}$';
 
 const ConfigSchema = Type.Strict(
   Type.Object({
@@ -30,10 +35,25 @@ const ConfigSchema = Type.Strict(
     TWILIO_AUTH_TOKEN: Type.String({ minLength: 1 }),
     // The Twilio number callers dial. Also used as caller ID when ringing your cell.
     TWILIO_NUMBER: Type.String({ pattern: E164 }),
-    // Your personal cell phone, E.164.
-    FORWARD_TO_NUMBER: Type.String({ pattern: E164 }),
-    // Seconds to ring your cell before telling the caller nobody is available.
+    // Where calls ring: your cell (E.164, e.g. +15551234567) or your browser
+    // (client:<name>, answered on the /agent page).
+    FORWARD_TO: Type.String({ pattern: `${E164}|${CLIENT}` }),
+    // Seconds to ring before telling the caller nobody is available.
     FORWARD_RING_TIMEOUT: Type.String({ default: '25' }),
+    // Calls bridged (or being set up) at once. Extra callers hear "unavailable".
+    MAX_CONCURRENT_CALLS: Type.String({ default: '1' }),
+    // --- Browser calling (optional; enables / and /agent pages) ---
+    // Console > Account > API keys & tokens (SK...) and its secret.
+    TWILIO_API_KEY_SID: Type.Optional(Type.String({ pattern: '^SK' })),
+    TWILIO_API_KEY_SECRET: Type.Optional(Type.String({ minLength: 1 })),
+    // TwiML App (AP...) whose Voice URL is https://<PUBLIC_HOST>/incoming-call
+    TWILIO_TWIML_APP_SID: Type.Optional(Type.String({ pattern: '^AP' })),
+    // Password for the /agent page. Required when FORWARD_TO is client:...
+    AGENT_PASSWORD: Type.Optional(Type.String({ minLength: 8 })),
+    // Browser call tokens one IP address may get per hour.
+    WEB_CALLS_PER_HOUR: Type.String({ default: '10' }),
+    // Behind ngrok/Railway/etc. the client IP is in X-Forwarded-For.
+    TRUST_PROXY: Type.String({ default: 'true' }),
     // Reject HTTP webhooks that lack a valid X-Twilio-Signature. Only disable for local curl testing.
     TWILIO_VALIDATE_SIGNATURES: Type.String({ default: 'true' }),
     OPENAI_API_KEY: Type.String({ minLength: 1 }),
@@ -58,6 +78,11 @@ const ajv = new Ajv({
 export type Config = Static<typeof ConfigSchema>;
 
 const configPlugin: FastifyPluginAsync = async (server) => {
+  // Blank lines copied from .env.sample (KEY=) mean "not set".
+  for (const key of Object.keys(ConfigSchema.properties)) {
+    if (process.env[key] === '') delete process.env[key];
+  }
+
   const validate = ajv.compile(ConfigSchema);
   const valid = validate(process.env);
   if (!valid) {
@@ -70,8 +95,31 @@ const configPlugin: FastifyPluginAsync = async (server) => {
     );
   }
 
-  server.decorate('config', process.env as Config);
+  const config = process.env as Config;
+  if (config.FORWARD_TO.startsWith('client:')) {
+    const missing = [
+      'TWILIO_API_KEY_SID',
+      'TWILIO_API_KEY_SECRET',
+      'TWILIO_TWIML_APP_SID',
+      'AGENT_PASSWORD',
+    ].filter((k) => !config[k as keyof Config]);
+    if (missing.length) {
+      throw new Error(
+        `FORWARD_TO is ${config.FORWARD_TO}, which needs: ${missing.join(', ')}`,
+      );
+    }
+  }
+
+  server.decorate('config', config);
 };
+
+/** True when browser calling has everything it needs. */
+export const webCallingEnabled = (c: Config) =>
+  !!(c.TWILIO_API_KEY_SID && c.TWILIO_API_KEY_SECRET && c.TWILIO_TWIML_APP_SID);
+
+/** "client:owner" -> "owner"; undefined when calls ring a phone. */
+export const agentIdentity = (c: Config) =>
+  c.FORWARD_TO.startsWith('client:') ? c.FORWARD_TO.slice(7) : undefined;
 
 declare module 'fastify' {
   interface FastifyInstance {

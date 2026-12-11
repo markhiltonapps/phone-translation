@@ -1,16 +1,18 @@
-# Live-Translated Call Bridge to a Personal Cell (Twilio + OpenAI Realtime)
+# Live-Translated Call Bridge, Phone or Browser (Twilio + OpenAI Realtime)
 
-Forked from twilio-samples/live-translation-openai-realtime-api. An inbound caller picks
-Spanish or Hindi, then is bridged to one personal cell phone. Two OpenAI Realtime sessions
-translate live in both directions. Flex, TaskRouter and Studio are **not** used.
+Forked from twilio-samples/live-translation-openai-realtime-api. A caller picks Spanish or
+Hindi and is bridged to one person (`FORWARD_TO`: a cell phone, or `client:<name>` for the
+`/agent` browser page). Callers can phone in or use the browser page at `/`. Two OpenAI
+Realtime sessions translate live in both directions. Flex, TaskRouter and Studio are **not** used.
 
 ## Call flow
 
-1. Caller dials `TWILIO_NUMBER` -> `POST /incoming-call` plays the menu (1 Spanish, 2 Hindi), each line in its own language.
-2. `POST /language-selected` tells the caller to wait, then `<Connect><Stream>` to `wss://PUBLIC_HOST/intercept`.
-3. `/intercept` (caller stream) confirms the call is live, opens two OpenAI sessions, and dials `FORWARD_TO_NUMBER` via REST.
-4. Cell answers -> `POST /agent-answer` whispers "Hindi speaking caller from ... Press 1". No keypress (e.g. voicemail) -> hang up.
-5. `POST /agent-accepted` (pressed 1) -> `<Connect><Stream>` for the cell leg -> `/intercept` bridges and translation starts.
+1. Phone: caller dials `TWILIO_NUMBER` -> `POST /incoming-call` plays the menu (1 Spanish, 2 Hindi); `POST /language-selected` takes the key.
+   Browser: the `/` page gets a token from `POST /token/caller` and calls the TwiML App with `lang=...` -> `POST /incoming-call` skips the menu.
+2. The caller is told to wait, added to `PendingCalls`, and `<Connect><Stream>` to `wss://PUBLIC_HOST/intercept`.
+3. `/intercept` (caller stream) accepts only a CallSid waiting in `PendingCalls`, opens two OpenAI sessions, and dials `FORWARD_TO` via REST.
+4. `POST /agent-answer`: on a phone, whispers "Hindi speaking caller from ... Press 1" (no keypress, e.g. voicemail -> hang up). On `/agent` (client:), clicking Accept already screened the call, so it bridges at once.
+5. `POST /agent-accepted` (pressed 1) -> `<Connect><Stream>` for your leg -> `/intercept` bridges and translation starts. Browser callers get a `bridged` User Defined Message.
 6. `POST /agent-status` (cell leg ended): if it never bridged, the caller hears "nobody available" in their language.
 7. Either side hanging up closes both legs. If the caller hangs up while the cell is ringing, the cell call is cancelled.
 
@@ -29,10 +31,14 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `src/languages.ts`: menu digits, Twilio <Say> voices, and caller-facing phrases. Add languages here.
 - `src/prompts.ts`: translator instructions for OpenAI.
 - `src/routes/incoming-call.ts`: caller IVR (`/incoming-call`, `/language-selected`).
-- `src/routes/agent-call.ts`: cell leg (`/agent-answer`, `/agent-accepted`, `/agent-status`).
-- `src/routes/intercept.ts`: Media Stream websocket for both legs; dials your cell.
+- `src/routes/agent-call.ts`: your leg (cell or /agent) (`/agent-answer`, `/agent-accepted`, `/agent-status`).
+- `src/routes/intercept.ts`: Media Stream websocket for both legs; dials FORWARD_TO.
 - `src/services/AudioInterceptor.ts`: per-call bridge and the two OpenAI Realtime sessions (GA interface).
 - `src/services/twilio.ts`: Twilio client, signature validation, shared TwiML.
+- `src/services/PendingCalls.ts`: CallSids a signed webhook just connected (gate for `/intercept`).
+- `src/routes/web.ts`: pages, Voice SDK file, access tokens, rate limits.
+- `public/index.html` (caller page), `public/agent.html` (answering page).
+- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `helpers.ts`.
 
 ## Agent boundaries
 
@@ -43,4 +49,5 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 
 **Never**
 - Hardcode phone numbers or credentials in source files.
+- Trust Media Stream `customParameters` for anything that matters; they are not signed.
 - Log call transcripts above debug level.

@@ -1,8 +1,15 @@
 import { FastifyPluginAsync } from 'fastify';
 import VoiceResponse from 'twilio/lib/twiml/VoiceResponse';
 
-import { MENU_PROMPTS, byDigit } from '@/languages';
-import { publicUrl, requireTwilioSignature, sayAttrs } from '@/services/twilio';
+import { CallerLanguage, MENU_PROMPTS, byDigit, byKey } from '@/languages';
+import AudioInterceptor from '@/services/AudioInterceptor';
+import PendingCalls from '@/services/PendingCalls';
+import {
+  publicUrl,
+  requireTwilioSignature,
+  sayAttrs,
+  unavailableTwiml,
+} from '@/services/twilio';
 
 type TwilioBody = Record<string, string | undefined>;
 type Query = { attempt?: string };
@@ -10,21 +17,65 @@ type Query = { attempt?: string };
 const MAX_MENU_ATTEMPTS = 2;
 
 /**
- * Caller-facing IVR. Point your Twilio number's "A call comes in" webhook
- * (HTTP POST) at https://<PUBLIC_HOST>/incoming-call.
+ * Caller-facing entry point, for both:
+ *  - phone callers: your Twilio number's "A call comes in" webhook, and
+ *  - browser callers: your TwiML App's Voice URL. The web page sends the
+ *    chosen language as a `lang` parameter, so the keypad menu is skipped.
  */
 const incomingCall: FastifyPluginAsync = async (server) => {
   const { config } = server;
   const preHandler = requireTwilioSignature(server);
+  const maxCalls = Number(config.MAX_CONCURRENT_CALLS) || 1;
 
-  // Step 1: language menu.
+  /** TwiML that holds the caller on a Media Stream; /intercept rings you. */
+  const connectCaller = (
+    lang: CallerLanguage,
+    callSid: string | undefined,
+    from: string,
+  ) => {
+    const pending = server.diContainer.resolve<PendingCalls>('pendingCalls');
+    const active =
+      server.diContainer.resolve<Map<string, AudioInterceptor>>(
+        'audioInterceptors',
+      ).size + pending.size;
+
+    if (!callSid || active >= maxCalls) {
+      server.log.info(
+        'Busy or invalid (%d active); turning caller away',
+        active,
+      );
+      return unavailableTwiml(lang);
+    }
+
+    pending.add(callSid, lang, from);
+    const r = new VoiceResponse();
+    r.say(sayAttrs(lang.sayVoice, lang.sayLanguage), lang.connecting);
+    r.connect()
+      .stream({
+        name: 'caller',
+        url: `wss://${config.PUBLIC_HOST}/intercept`,
+      })
+      .parameter({ name: 'direction', value: 'inbound' });
+    return r.toString();
+  };
+
+  // Phone: language menu. Browser: straight to connecting.
   server.post<{ Body: TwilioBody; Querystring: Query }>(
     '/incoming-call',
     { preHandler },
     async (req, reply) => {
+      reply.type('text/xml');
+
+      const webLang = byKey(req.body.lang);
+      if (webLang) {
+        req.log.info('Browser caller chose %s', webLang.name);
+        return reply.send(
+          connectCaller(webLang, req.body.CallSid, req.body.From ?? ''),
+        );
+      }
+
       const attempt = Number(req.query.attempt ?? '1') || 1;
       const r = new VoiceResponse();
-
       if (attempt > MAX_MENU_ATTEMPTS) {
         r.hangup();
       } else {
@@ -43,39 +94,32 @@ const incomingCall: FastifyPluginAsync = async (server) => {
           publicUrl(config, `/incoming-call?attempt=${attempt + 1}`),
         );
       }
-
-      reply.type('text/xml').send(r.toString());
+      return reply.send(r.toString());
     },
   );
 
-  // Step 2: language chosen -> hold the caller on a Media Stream.
-  // The /intercept websocket then rings your cell.
+  // Phone: menu key pressed.
   server.post<{ Body: TwilioBody; Querystring: Query }>(
     '/language-selected',
     { preHandler },
     async (req, reply) => {
-      const attempt = Number(req.query.attempt ?? '1') || 1;
+      reply.type('text/xml');
       const lang = byDigit(req.body.Digits);
-      const r = new VoiceResponse();
 
       if (!lang) {
+        const attempt = Number(req.query.attempt ?? '1') || 1;
+        const r = new VoiceResponse();
         r.redirect(
           { method: 'POST' },
           publicUrl(config, `/incoming-call?attempt=${attempt + 1}`),
         );
-      } else {
-        req.log.info('Caller chose %s', lang.name);
-        r.say(sayAttrs(lang.sayVoice, lang.sayLanguage), lang.connecting);
-        const stream = r.connect().stream({
-          name: 'caller',
-          url: `wss://${config.PUBLIC_HOST}/intercept`,
-        });
-        stream.parameter({ name: 'direction', value: 'inbound' });
-        stream.parameter({ name: 'lang', value: lang.key });
-        stream.parameter({ name: 'from', value: req.body.From ?? '' });
+        return reply.send(r.toString());
       }
 
-      reply.type('text/xml').send(r.toString());
+      req.log.info('Phone caller chose %s', lang.name);
+      return reply.send(
+        connectCaller(lang, req.body.CallSid, req.body.From ?? ''),
+      );
     },
   );
 };

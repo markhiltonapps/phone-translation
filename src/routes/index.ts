@@ -5,6 +5,7 @@ import readinessProbe from './ready';
 import incomingCall from './incoming-call';
 import agentCall from './agent-call';
 import interceptWS from './intercept';
+import web from './web';
 
 export default async function routes(server: FastifyInstance) {
   server.register(livenessProbe);
@@ -12,4 +13,5 @@ export default async function routes(server: FastifyInstance) {
   server.register(incomingCall);
   server.register(agentCall);
   server.register(interceptWS);
+  server.register(web);
 }

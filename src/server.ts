@@ -9,8 +9,11 @@ import pino from 'pino';
 import config from '@/config';
 import routes from '@/routes';
 import AudioInterceptor from './services/AudioInterceptor';
+import PendingCalls from './services/PendingCalls';
 
 const server = fastify({
+  // Client IPs (for rate limits) come from X-Forwarded-For behind ngrok etc.
+  trustProxy: process.env.TRUST_PROXY !== 'false',
   logger: {
     serializers: {
       error: pino.stdSerializers.err,
@@ -45,6 +48,7 @@ await server.register(routes);
 
 diContainer.register({
   audioInterceptors: asValue(new Map<string, AudioInterceptor>()),
+  pendingCalls: asValue(new PendingCalls()),
   logger: asValue(server.log.child({ stream: 'app' })),
 });
 

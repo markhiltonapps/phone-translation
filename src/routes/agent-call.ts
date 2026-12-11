@@ -15,8 +15,12 @@ type Query = { callerCallSid?: string };
 const EN = { voice: 'Polly.Joanna', language: 'en-US' } as const;
 
 /** "+15551234567" -> "1 5 5 5 1 2 3 4 5 6 7" so TTS reads digits. */
-const speakNumber = (n: string) =>
-  /^\+\d{7,15}$/.test(n) ? n.slice(1).split('').join(' ') : 'an unknown number';
+const describeCaller = (from: string) => {
+  if (from.startsWith('client:')) return 'your website';
+  return /^\+\d{7,15}$/.test(from)
+    ? from.slice(1).split('').join(' ')
+    : 'an unknown number';
+};
 
 /**
  * The leg that rings YOUR cell. These URLs are set per call by the
@@ -34,6 +38,19 @@ const agentCall: FastifyPluginAsync = async (server) => {
     return i && !i.closed ? i : undefined;
   };
 
+  /** Accept and bridge: TwiML that streams your leg into /intercept. */
+  const bridge = (r: VoiceResponse, i: AudioInterceptor, intro: string) => {
+    i.accepted = true;
+    r.say(EN, intro);
+    const stream = r.connect().stream({
+      name: 'agent',
+      url: `wss://${config.PUBLIC_HOST}/intercept`,
+    });
+    stream.parameter({ name: 'direction', value: 'outbound' });
+    stream.parameter({ name: 'callerCallSid', value: i.callerCallSid });
+  };
+  const answeringInBrowser = config.FORWARD_TO.startsWith('client:');
+
   // You answered: announce the caller and ask for a keypress. Requiring a
   // keypress stops your voicemail from "accepting" the call.
   server.post<{ Body: TwilioBody; Querystring: Query }>(
@@ -47,6 +64,15 @@ const agentCall: FastifyPluginAsync = async (server) => {
       if (!interceptor) {
         r.say(EN, 'The caller has already hung up.');
         r.hangup();
+      } else if (answeringInBrowser) {
+        // Clicking Accept on the /agent page was the screen; no voicemail here.
+        bridge(
+          r,
+          interceptor,
+          `${interceptor.language.name} speaking caller from ${describeCaller(
+            interceptor.callerNumber,
+          )}. Connected.`,
+        );
       } else {
         const gather = r.gather({
           numDigits: 1,
@@ -57,7 +83,7 @@ const agentCall: FastifyPluginAsync = async (server) => {
             `/agent-accepted?callerCallSid=${encodeURIComponent(callerCallSid!)}`,
           ),
         });
-        const prompt = `${interceptor.language.name} speaking caller from ${speakNumber(
+        const prompt = `${interceptor.language.name} speaking caller from ${describeCaller(
           interceptor.callerNumber,
         )}. Press 1 to accept with live translation.`;
         gather.say(EN, prompt);
@@ -86,14 +112,11 @@ const agentCall: FastifyPluginAsync = async (server) => {
       } else if (req.body.Digits !== '1') {
         r.hangup();
       } else {
-        interceptor.accepted = true;
-        r.say(EN, 'Connected. Speak English, and pause after each sentence.');
-        const stream = r.connect().stream({
-          name: 'agent',
-          url: `wss://${config.PUBLIC_HOST}/intercept`,
-        });
-        stream.parameter({ name: 'direction', value: 'outbound' });
-        stream.parameter({ name: 'callerCallSid', value: callerCallSid! });
+        bridge(
+          r,
+          interceptor,
+          'Connected. Speak English, and pause after each sentence.',
+        );
       }
 
       reply.type('text/xml').send(r.toString());

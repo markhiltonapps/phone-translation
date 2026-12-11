@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llámenos · हमें कॉल करें · Call us</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#dfe3e8; --bg:#f6f7f9; --brand:#0b5fff; --danger:#d93636; --ok:#1a8f4c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif; color:var(--ink); background:var(--bg); min-height:100vh; display:grid; place-items:center; padding:24px; }
+  main { width:100%; max-width:440px; background:#fff; border:1px solid var(--line); border-radius:16px; padding:28px; }
+  h1 { font-size:1.35rem; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 22px; font-size:.95rem; }
+  .langs { display:grid; gap:12px; }
+  button { font:inherit; cursor:pointer; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); padding:16px 18px; text-align:left; }
+  button:hover { border-color:var(--brand); }
+  button:focus-visible { outline:3px solid #9bbcff; outline-offset:2px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .lang strong { display:block; font-size:1.2rem; }
+  .lang span { color:var(--muted); font-size:.92rem; }
+  #call { display:none; text-align:center; }
+  #status { font-size:1.1rem; margin:8px 0 4px; min-height:1.6em; }
+  #timer { color:var(--muted); font-variant-numeric:tabular-nums; margin-bottom:20px; }
+  .controls { display:flex; gap:12px; justify-content:center; }
+  .controls button { text-align:center; min-width:120px; }
+  #hangup { background:var(--danger); border-color:var(--danger); color:#fff; }
+  #mute[aria-pressed="true"] { background:var(--ink); color:#fff; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--muted); margin-right:8px; vertical-align:middle; }
+  .live .dot { background:var(--ok); }
+  #msg { margin-top:18px; color:var(--danger); min-height:1.4em; }
+  footer { margin-top:22px; color:var(--muted); font-size:.82rem; }
+</style>
+</head>
+<body>
+<main>
+  <section id="pick">
+    <h1>Llámenos · हमें कॉल करें</h1>
+    <p class="sub">Elija su idioma · अपनी भाषा चुनें · Choose your language</p>
+    <div class="langs">
+      <button class="lang" data-lang="spanish" lang="es">
+        <strong>Español</strong><span>Llamar y hablar en español</span>
+      </button>
+      <button class="lang" data-lang="hindi" lang="hi">
+        <strong>हिंदी</strong><span>कॉल करें और हिंदी में बात करें</span>
+      </button>
+    </div>
+  </section>
+
+  <section id="call" aria-live="polite">
+    <p id="status"><span class="dot"></span><span id="statusText"></span></p>
+    <p id="timer">0:00</p>
+    <div class="controls">
+      <button id="mute" aria-pressed="false"></button>
+      <button id="hangup"></button>
+    </div>
+  </section>
+
+  <p id="msg" role="alert"></p>
+  <footer id="note">Usa su micrófono. La llamada se traduce automáticamente con IA. · आपके माइक्रोफ़ोन का उपयोग होगा। कॉल का अनुवाद AI द्वारा होता है।</footer>
+</main>
+
+<script src="/vendor/twilio.min.js"></script>
+<script>
+const T = {
+  spanish: {
+    htmlLang: 'es',
+    connecting: 'Conectando…',
+    ringing: 'Llamando… por favor espere',
+    live: 'En llamada — hable con normalidad y haga una pausa después de cada frase',
+    ended: 'Llamada terminada',
+    mute: 'Silenciar', unmute: 'Activar micrófono', hangup: 'Colgar',
+    mic: 'Necesitamos acceso a su micrófono. Permítalo en el navegador e inténtelo de nuevo.',
+    busy: 'Demasiados intentos. Inténtelo más tarde.',
+    error: 'No se pudo conectar la llamada. Inténtelo de nuevo.',
+  },
+  hindi: {
+    htmlLang: 'hi',
+    connecting: 'जोड़ा जा रहा है…',
+    ringing: 'कॉल हो रही है… कृपया प्रतीक्षा करें',
+    live: 'कॉल जारी है — सामान्य रूप से बोलें और हर वाक्य के बाद थोड़ा रुकें',
+    ended: 'कॉल समाप्त',
+    mute: 'म्यूट करें', unmute: 'अनम्यूट करें', hangup: 'कॉल काटें',
+    mic: 'हमें आपके माइक्रोफ़ोन की अनुमति चाहिए। ब्राउज़र में अनुमति दें और फिर से कोशिश करें।',
+    busy: 'बहुत अधिक प्रयास। कृपया बाद में कोशिश करें।',
+    error: 'कॉल नहीं जुड़ सकी। कृपया फिर से कोशिश करें।',
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+let device, call, t, timer, startedAt;
+
+function show(section) {
+  $('pick').style.display = section === 'pick' ? '' : 'none';
+  $('call').style.display = section === 'call' ? 'block' : 'none';
+}
+function status(text, live = false) {
+  $('statusText').textContent = text;
+  $('status').classList.toggle('live', live);
+}
+function fail(text) {
+  $('msg').textContent = text;
+  cleanup();
+}
+function cleanup() {
+  clearInterval(timer);
+  startedAt = undefined;
+  if (device) { device.destroy(); device = undefined; }
+  call = undefined;
+  show('pick');
+  document.querySelectorAll('.lang').forEach((b) => (b.disabled = false));
+}
+
+async function start(lang) {
+  t = T[lang];
+  document.documentElement.lang = t.htmlLang;
+  $('msg').textContent = '';
+  document.querySelectorAll('.lang').forEach((b) => (b.disabled = true));
+  $('mute').textContent = t.mute;
+  $('mute').setAttribute('aria-pressed', 'false');
+  $('hangup').textContent = t.hangup;
+  $('timer').textContent = '0:00';
+  status(t.connecting);
+  show('call');
+
+  try {
+    const res = await fetch('/token/caller', { method: 'POST' });
+    if (res.status === 429) return fail(t.busy);
+    if (!res.ok) return fail(t.error);
+    const { token } = await res.json();
+
+    device = new Twilio.Device(token, {
+      codecPreferences: ['opus', 'pcmu'],
+      closeProtection: true,
+      logLevel: 'warn',
+    });
+    device.on('error', (e) => console.warn('Device error', e));
+
+    call = await device.connect({ params: { lang } });
+    status(t.ringing);
+    // Twilio answers right away and plays "please wait" in the caller's
+    // language. The server sends a "bridged" message once you pick up.
+    call.on('messageReceived', (message) => {
+      let content = message && message.content;
+      try { if (typeof content === 'string') content = JSON.parse(content); } catch (_) {}
+      if (!content || content.event !== 'bridged' || startedAt) return;
+      status(t.live, true);
+      startedAt = Date.now();
+      timer = setInterval(() => {
+        const s = Math.floor((Date.now() - startedAt) / 1000);
+        $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      }, 1000);
+    });
+    call.on('disconnect', () => { $('msg').textContent = ''; status(t.ended); setTimeout(cleanup, 1200); });
+    call.on('cancel', () => cleanup());
+    call.on('error', (e) => fail(isMicError(e) ? t.mic : t.error));
+  } catch (e) {
+    console.warn(e);
+    fail(isMicError(e) ? t.mic : t.error);
+  }
+}
+
+function isMicError(e) {
+  return e && (e.name === 'NotAllowedError' || e.code === 31401 || e.code === 31208 || /permission/i.test(e.message || ''));
+}
+
+document.querySelectorAll('.lang').forEach((b) =>
+  b.addEventListener('click', () => start(b.dataset.lang)));
+$('hangup').addEventListener('click', () => { if (call) call.disconnect(); else cleanup(); });
+$('mute').addEventListener('click', () => {
+  if (!call) return;
+  const muted = !call.isMuted();
+  call.mute(muted);
+  $('mute').setAttribute('aria-pressed', String(muted));
+  $('mute').textContent = muted ? t.unmute : t.mute;
+});
+</script>
+</body>
+</html>

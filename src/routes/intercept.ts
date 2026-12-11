@@ -1,14 +1,14 @@
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { FastifyBaseLogger } from 'fastify';
 
-import { byKey } from '@/languages';
 import AudioInterceptor from '@/services/AudioInterceptor';
+import PendingCalls from '@/services/PendingCalls';
 import StreamSocket, { StartBaseAudioMessage } from '@/services/StreamSocket';
 import { publicUrl, twilioClient, unavailableTwiml } from '@/services/twilio';
 
 /**
  * Media Stream websocket for both legs.
- *  - direction=inbound  (caller): verify the call, open translators, ring your cell.
+ *  - direction=inbound  (caller): verify the call, open translators, ring FORWARD_TO.
  *  - direction=outbound (you):    attach to the caller's interceptor and start translating.
  */
 const interceptWS: FastifyPluginAsyncTypebox = async (server) => {
@@ -23,21 +23,20 @@ const interceptWS: FastifyPluginAsyncTypebox = async (server) => {
     let side: 'caller' | 'agent' | undefined;
 
     const handleCallerStart = async (message: StartBaseAudioMessage) => {
-      const { callSid, customParameters: params } = message.start;
-      const lang = byKey(String(params.lang ?? ''));
+      const { callSid } = message.start;
 
-      // The websocket itself isn't signed, so confirm this is a live inbound
-      // call to our number before ringing your phone.
-      const call = await twilio.calls(callSid).fetch();
-      if (
-        !lang ||
-        call.to !== config.TWILIO_NUMBER ||
-        call.status !== 'in-progress'
-      ) {
-        logger.warn('Rejected caller stream for call %s', callSid);
+      // The websocket itself isn't signed. Only accept a CallSid that a
+      // Twilio-signed webhook just connected, and take the language and
+      // caller ID from that record rather than from stream parameters.
+      const pending = req.diScope
+        .resolve<PendingCalls>('pendingCalls')
+        .take(callSid);
+      if (!pending) {
+        logger.warn('Rejected unexpected caller stream for call %s', callSid);
         ss.close();
         return;
       }
+      const lang = pending.language;
 
       side = 'caller';
       ss.interceptorKey = callSid;
@@ -46,21 +45,22 @@ const interceptWS: FastifyPluginAsyncTypebox = async (server) => {
         config,
         language: lang,
         callerCallSid: callSid,
-        callerNumber: String(params.from ?? call.from ?? ''),
+        callerNumber: pending.from,
         onClose: () => map.delete(callSid),
       });
       interceptor.callerSocket = ss;
       map.set(callSid, interceptor);
       logger.info(
-        '%s caller on hold (call %s); ringing cell',
+        '%s caller on hold (call %s); ringing %s',
         lang.name,
         callSid,
+        config.FORWARD_TO,
       );
 
       try {
         const q = `?callerCallSid=${encodeURIComponent(callSid)}`;
         const outbound = await twilio.calls.create({
-          to: config.FORWARD_TO_NUMBER,
+          to: config.FORWARD_TO,
           from: config.TWILIO_NUMBER,
           url: publicUrl(config, `/agent-answer${q}`),
           method: 'POST',
@@ -71,7 +71,7 @@ const interceptWS: FastifyPluginAsyncTypebox = async (server) => {
         });
         interceptor.agentCallSid = outbound.sid;
       } catch (err) {
-        logger.error({ err }, 'Failed to ring cell');
+        logger.error({ err }, 'Failed to place call to FORWARD_TO');
         await twilio
           .calls(callSid)
           .update({ twiml: unavailableTwiml(lang) })
@@ -100,8 +100,18 @@ const interceptWS: FastifyPluginAsyncTypebox = async (server) => {
       side = 'agent';
       ss.interceptorKey = key;
       interceptor.agentSocket = ss;
-      logger.info('Cell bridged to caller %s; translating', key);
+      logger.info('Bridged to caller %s; translating', key);
       interceptor.start();
+
+      // Browser callers: tell the page you've picked up (it shows "in call").
+      if (interceptor.callerNumber.startsWith('client:')) {
+        twilio
+          .calls(key)
+          .userDefinedMessages.create({
+            content: JSON.stringify({ event: 'bridged' }),
+          })
+          .catch((err) => logger.warn({ err }, 'Could not notify browser'));
+      }
     };
 
     ss.onStart(async (message) => {

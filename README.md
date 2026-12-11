@@ -1,22 +1,31 @@
-# Live-translated calls to your cell (Spanish / Hindi ⇄ English)
+# Live-translated calls (Spanish / Hindi ⇄ English), by phone or browser
 
-Someone calls your Twilio number and picks **1 for Spanish** or **2 for Hindi**. Your
-personal cell rings and announces the caller. When you press 1, you're connected: you hear
-the caller in English, and they hear you in their language.
+A caller picks **Spanish** or **Hindi**. You hear them in English, and they hear you in
+their language. Either side can be a phone or a web browser:
+
+| Caller | You | Setup |
+|---|---|---|
+| Dials your Twilio number, presses 1 or 2 | Your cell rings; press 1 to accept | Phone setup only |
+| Opens your site (`/`), clicks **Español** or **हिंदी** | Your cell rings | + browser setup |
+| Either of the above | The `/agent` page rings in your browser; click Accept | + browser setup, `FORWARD_TO=client:owner` |
+
+| Caller page (`/`) | Your answering page (`/agent`) |
+|---|---|
+| ![Caller page](docs/caller-page.png) | ![Agent page](docs/agent-page.png) |
 
 Adapted from [twilio-samples/live-translation-openai-realtime-api](https://github.com/twilio-samples/live-translation-openai-realtime-api).
 That sample routes calls to a Twilio Flex contact-center agent. This version drops Flex,
-TaskRouter and Studio and rings a single phone number instead.
+TaskRouter and Studio, and rings one person (you) on a phone or in a browser.
 
 ```
-Caller ──► Twilio number ──► /incoming-call (menu) ──► /language-selected
+Caller ──► Twilio number or web page ──► /incoming-call ──► (menu) /language-selected
                                                           │ <Connect><Stream>
                                                           ▼
                        ┌──────────────── /intercept (this server) ────────────────┐
- caller audio ───────► │ OpenAI Realtime: <Spanish|Hindi> → English ─────────────► │ ──► your cell
+ caller audio ───────► │ OpenAI Realtime: <Spanish|Hindi> → English ─────────────► │ ──► you (cell or /agent)
  caller ◄───────────── │ OpenAI Realtime: English → <Spanish|Hindi> ◄───────────── │ ◄── your audio
                        └──────────────────────────────────────────────────────────┘
-                             ▲ REST: dial FORWARD_TO_NUMBER, whisper, "press 1"
+                             ▲ REST: dial FORWARD_TO (cell or /agent page)
 ```
 
 ## What changed from the upstream sample
@@ -24,12 +33,13 @@ Caller ──► Twilio number ──► /incoming-call (menu) ──► /langua
 | | Upstream | This version |
 |---|---|---|
 | Language menu | Studio Flow (5 languages, English prompt) | Built-in TwiML: Spanish and Hindi, each prompt read in its own language |
-| Who answers | Flex agent via TaskRouter | `FORWARD_TO_NUMBER`, your cell |
+| Who answers | Flex agent via TaskRouter | `FORWARD_TO`: your cell, or your browser at `/agent` |
 | Answer screening | none | Whisper with language and caller number. Press 1 to accept, so voicemail can't pick up the call |
 | No answer | caller hears silence | caller hears "nobody available" in their language |
 | OpenAI | beta interface plus `gpt-4o-realtime-preview-2024-10-01` (both shut down) | GA interface plus `gpt-realtime-2.1` (configurable) |
-| Security | none | Twilio signature check on every webhook. The websocket only acts on live calls to your number |
-| Tests | none | End-to-end flow test (`npm test`) |
+| Browser | no | Caller page at `/` and answering page at `/agent` (Twilio Voice JS SDK) |
+| Security | none | Twilio signature check on every webhook. The websocket only accepts calls a signed webhook just connected. Per-IP limits on browser tokens; concurrency cap |
+| Tests | none | End-to-end tests for phone and browser flows (`npm test`) |
 
 ## Setup
 
@@ -41,7 +51,7 @@ and a public HTTPS hostname (ngrok for local use, or any host such as Railway or
    npm install
    cp .env.sample .env
    ```
-   Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMBER`, `FORWARD_TO_NUMBER` (your
+   Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMBER`, `FORWARD_TO` (your
    cell, in `+1…` format), `OPENAI_API_KEY`, and `PUBLIC_HOST`.
 2. Start the server and expose it:
    ```bash
@@ -54,7 +64,22 @@ and a public HTTPS hostname (ngrok for local use, or any host such as Railway or
    Nothing else needs configuring; the cell leg's URLs are set per call.
 4. Call your Twilio number from a phone other than your cell.
 
-> If you use a trial Twilio account, `FORWARD_TO_NUMBER` must be a Verified Caller ID, and
+### Browser calling (optional)
+
+5. **API key:** Console → Account → **API keys & tokens** → Create API key (Standard).
+   Put its SID (`SK…`) and secret into `TWILIO_API_KEY_SID` / `TWILIO_API_KEY_SECRET`.
+6. **TwiML App:** Console → Voice → **TwiML Apps** → Create. Set Voice Request URL to
+   `https://<PUBLIC_HOST>/incoming-call` (HTTP POST). Put its SID (`AP…`) into `TWILIO_TWIML_APP_SID`.
+7. Restart and open `https://<PUBLIC_HOST>/`. Browsers only allow the microphone on HTTPS
+   (or `localhost`), so use the ngrok/hosted URL.
+8. **To answer in your browser instead of your cell:** set `FORWARD_TO=client:owner` and an
+   `AGENT_PASSWORD` (8+ characters), restart, open `https://<PUBLIC_HOST>/agent`, sign in,
+   and keep the tab open. Allow notifications to get an alert when the tab is in the background.
+
+Browser audio travels to Twilio as Opus (wideband). The translation leg is still 8 kHz
+µ-law, because that's what Media Streams carry, so quality is similar to a phone call.
+
+> If you use a trial Twilio account, a phone `FORWARD_TO` must be a Verified Caller ID, and
 > calls play a trial message first.
 
 ## Tips for good translation
@@ -78,13 +103,27 @@ version uses `gpt-realtime-2.1`, which accepts µ-law directly.
 | Variable | Default | Notes |
 |---|---|---|
 | `TWILIO_NUMBER` | (required) | The number callers dial. It is also the caller ID shown on your cell |
-| `FORWARD_TO_NUMBER` | (required) | Your cell, E.164 |
+| `FORWARD_TO` | (required) | Your cell (E.164) or `client:owner` to answer on `/agent`. `FORWARD_TO_NUMBER` is also accepted |
 | `FORWARD_RING_TIMEOUT` | `25` | Seconds before the caller hears the "unavailable" message. Keep it below your voicemail pickup time |
+| `MAX_CONCURRENT_CALLS` | `1` | Extra callers hear "unavailable" in their language instead of ringing you mid-call |
+| `TWILIO_API_KEY_SID` / `_SECRET` | (none) | Browser calling: API key for access tokens |
+| `TWILIO_TWIML_APP_SID` | (none) | Browser calling: TwiML App pointing at `/incoming-call` |
+| `AGENT_PASSWORD` | (none) | Password for `/agent`; required with `FORWARD_TO=client:…`. Five wrong tries lock that IP out for 15 minutes |
+| `WEB_CALLS_PER_HOUR` | `10` | Browser call tokens per visitor IP per hour |
+| `TRUST_PROXY` | `true` | Read the visitor IP from `X-Forwarded-For` (right behind ngrok/Railway/etc.) |
 | `PUBLIC_HOST` | (required) | `NGROK_DOMAIN` is also accepted |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1` | |
 | `OPENAI_VOICE` | `marin` | Voice for translated speech |
 | `TWILIO_VALIDATE_SIGNATURES` | `true` | Only disable for local curl experiments |
 | `FORWARD_AUDIO_BEFORE_TRANSLATION` | `false` | `true` lets each side also hear the untranslated original |
+
+## Abuse and cost controls
+
+The caller page is public, so anyone who finds it can call you. The limits that apply:
+- `WEB_CALLS_PER_HOUR` limits browser call tokens per visitor IP. A token can only call
+  your TwiML App, and can't receive calls.
+- `MAX_CONCURRENT_CALLS` (default 1) caps simultaneous calls, which caps your OpenAI spend.
+- Set a monthly budget in your OpenAI and Twilio accounts as a backstop.
 
 ## Costs
 
