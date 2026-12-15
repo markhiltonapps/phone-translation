@@ -346,6 +346,8 @@ always-on use, deploy to a host such as Railway, Render, or Fly:
 | Menu works, but your cell never rings | Look in Terminal 1 for `Failed to place call to FORWARD_TO`; the line after it says why. Check `FORWARD_TO` is `+` and digits only. |
 | Calls to my cell fail (non-US cell) | Twilio limits which countries you can call. In the console, search "Geo permissions" and enable calls to your cell's country under Voice. |
 | You hear the caller but the translation is silent, or the logs show `OpenAI error` | Check that the OpenAI key is right and has credit (Part 1). An `invalid_api_key` or `insufficient_quota` message in the log tells you which. |
+| "You have no credits remaining" even though the key's organization has credit | The app may be using a different key. Check that the end of the key in `.env` matches the key list (`sk-...abcd`), and restart the app after editing `.env`. An old `OPENAI_API_KEY` set in Windows environment variables used to win over `.env`; the app now uses `.env` and prints `Using OPENAI_API_KEY from .env instead of…` when that happens. |
+| The demo page says "Wrong demo password" or the app says the password was "read as" fewer characters | A `#` in the password starts a comment in `.env`. Put the password in double quotes. |
 | The translator replies to the caller instead of translating | Known behaviour of general Realtime models. Tighten `src/prompts.ts`, or ask about switching to `gpt-realtime-translate`. |
 | The `/agent` page says "Browser answering is off" | `FORWARD_TO` is still a phone number. Set `FORWARD_TO=client:owner` and restart. |
 | The `/agent` page says "Too many attempts" | Five wrong passwords locked that IP for 15 minutes. Wait, or restart the app to clear it. |

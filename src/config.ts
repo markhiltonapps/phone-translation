@@ -1,14 +1,26 @@
-import 'dotenv/config';
-
 import Ajv from 'ajv';
 import { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
 import { Static, Type } from '@fastify/type-provider-typebox';
 
+import loadEnvFile from './loadEnv';
+
 export enum NodeEnv {
   development = 'development',
   test = 'test',
   production = 'production',
+}
+
+// Tests set their own environment; don't let a developer's .env leak in.
+if (process.env.NODE_ENV !== 'test') {
+  const replaced = loadEnvFile();
+  if (replaced.length) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `Using ${replaced.join(', ')} from .env instead of the value already ` +
+        'set in your system environment variables.',
+    );
+  }
 }
 
 // Accept the old ngrok-specific name so existing .env files keep working.
