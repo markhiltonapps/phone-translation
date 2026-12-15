@@ -97,10 +97,10 @@ key** (Part 1 below).
    caller speaks into the translator, and the banner shows **SPANISH IN → ENGLISH OUT**.
    **▶ Play a sample English reply** does the reverse.
    Showing it on a Teams or Zoom call? Share the browser tab with sound turned on. If the
-   other side has trouble hearing, raise **Translated voice loudness** under the banner.
+   other side has trouble hearing, raise **Loudness** under the banner.
    To let them hear the Spanish and read the English instead, click **🔊 Translated voice**
    (or press M). It switches to **Text only** and shows the English in big letters.
-   The **⏱** line under the slider shows how many seconds the translation started after
+   The green **⏱** label next to the slider shows how many seconds the translation started after
    each sentence, and the average.
 9. Hold **Hold to speak English** and answer. You hear the Spanish (or Hindi) the
    caller would hear.
@@ -111,7 +111,7 @@ warns you 2 minutes before), and at most 2 run at once.
 
 ### Let other people listen (for a meeting or a remote demo)
 
-The demo page has a **Listening link**. Anyone who opens it hears the translation live in
+The demo page has a **Listening link** box under the demo (click it to open it). Anyone who opens it hears the translation live in
 their own browser and sees the words on screen. They don't need the password and can't
 talk. To make the link work for people on other computers, your demo needs a public
 address. The quickest free way is a Cloudflare quick tunnel (no account needed):
