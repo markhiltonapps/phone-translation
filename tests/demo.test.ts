@@ -273,6 +273,18 @@ describe('demo stream', () => {
 });
 
 describe('config', () => {
+  it('starts with just OPENAI_API_KEY and DEMO_PASSWORD (the demo .env)', async () => {
+    const saved = { ...process.env };
+    delete process.env.NODE_ENV;
+    delete process.env.OPENAI_REALTIME_URL;
+    const { default: configPlugin, phoneEnabled } = await import('@/config');
+    const app = fastify().register(configPlugin);
+    await app.ready();
+    expect(app.config.NODE_ENV).toBe('development');
+    expect(phoneEnabled(app.config)).toBe(false);
+    process.env = saved;
+  });
+
   it('refuses to start with nothing to run', async () => {
     const saved = { ...process.env };
     delete process.env.DEMO_PASSWORD;

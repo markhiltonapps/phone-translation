@@ -25,7 +25,7 @@ const CLIENT = '^client:[A-Za-z0-9_-]{1,64}$';
 
 const ConfigSchema = Type.Strict(
   Type.Object({
-    NODE_ENV: Type.Enum(NodeEnv),
+    NODE_ENV: Type.Enum(NodeEnv, { default: NodeEnv.development }),
     LOG_LEVEL: Type.String({ default: 'info' }),
     API_HOST: Type.String({ default: '0.0.0.0' }),
     API_PORT: Type.String({ default: '5050' }),
