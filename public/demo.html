@@ -33,6 +33,9 @@
   #talkCaller.on { background:var(--caller); color:#fff; }
   #talkAgent.on { background:var(--brand); color:#fff; }
   .direction { text-align:center; font-size:1.7rem; font-weight:800; letter-spacing:.02em; padding:16px 12px; border-radius:14px; background:var(--bg); color:var(--muted); margin-bottom:16px; transition:background .2s, color .2s; }
+  .loud { display:flex; align-items:center; gap:12px; margin:0 0 16px; }
+  .loud label { margin:0; white-space:nowrap; font-weight:600; }
+  .loud input { margin:0; flex:1; padding:0; border:0; }
   .direction small { display:block; font-size:.9rem; font-weight:500; letter-spacing:0; }
   .direction.caller { background:var(--caller); color:#fff; }
   .direction.agent { background:var(--brand); color:#fff; }
@@ -84,6 +87,7 @@
       <button id="stop">End demo</button>
     </div>
     <div id="direction" class="direction" aria-live="polite">Ready</div>
+    <div class="loud"><label for="loudness">Translated voice loudness <span id="loudVal">300%</span></label><input id="loudness" type="range" min="1" max="5" step="0.25" value="3"></div>
     <div class="sides">
       <div class="side">
         <h2>The caller</h2>
@@ -244,7 +248,7 @@ function playUlaw(role, bytes) {
   const ch = buf.getChannelData(0);
   for (let i = 0; i < bytes.length; i += 1) ch[i] = ulawToLinear(bytes[i]) / 32768;
   const src = ctx.createBufferSource();
-  src.buffer = buf; src.connect(ctx.destination);
+  src.buffer = buf; src.connect(out);
   const q = play[role];
   q.next = Math.max(q.next, ctx.currentTime + 0.05);
   src.start(q.next);
@@ -327,7 +331,7 @@ async function playSample(role) {
   buf.copyToChannel(f, 0);
   const src = ctx.createBufferSource();
   const gain = ctx.createGain(); gain.gain.value = 0.6;
-  src.buffer = buf; src.connect(gain).connect(ctx.destination);
+  src.buffer = buf; src.connect(gain).connect(out);
   if (mode === 'turns') stopPlayback();
   sample = { role, frames, src };
   active = role;
@@ -483,6 +487,7 @@ async function start() {
   }
 
   ctx = new AudioContext();
+  out = makeOut();
   const code = `class Tap extends AudioWorkletProcessor { process(inputs) { const ch = inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; } } registerProcessor('tap', Tap);`;
   await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
   const source = ctx.createMediaStreamSource(micStream);
@@ -550,6 +555,31 @@ function end() {
   $('setup').style.display = 'block';
   $('start').textContent = 'Start again';
 }
+
+// ---- loudness: boost the voices, then a limiter so loud parts can't distort ----
+// Shared screens (Teams, Zoom) play this audio much quieter than the speakers do.
+const LOUD_KEY = 'demoLoudness';
+let out = null;
+function loudness() {
+  const v = Number(localStorage.getItem(LOUD_KEY));
+  return v >= 1 && v <= 5 ? v : 3;
+}
+function makeOut() {
+  const boost = ctx.createGain(); boost.gain.value = loudness();
+  const limit = ctx.createDynamicsCompressor();
+  limit.threshold.value = -6; limit.knee.value = 0; limit.ratio.value = 20;
+  limit.attack.value = 0.002; limit.release.value = 0.15;
+  const trim = ctx.createGain(); trim.gain.value = 0.9; // headroom for the limiter's fast peaks
+  boost.connect(limit).connect(trim).connect(ctx.destination);
+  return boost;
+}
+function showLoudness() { $('loudVal').textContent = `${Math.round(loudness() * 100)}%`; $('loudness').value = loudness(); }
+$('loudness').addEventListener('input', (e) => {
+  localStorage.setItem(LOUD_KEY, e.target.value);
+  if (out) out.gain.value = loudness();
+  showLoudness();
+});
+showLoudness();
 
 $('start').addEventListener('click', start);
 $('stop').addEventListener('click', end);

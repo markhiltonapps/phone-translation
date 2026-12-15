@@ -30,6 +30,9 @@
   .msg .who { font-size:.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
   .msg .orig { color:var(--muted); }
   .msg .tr { font-weight:600; }
+  .loud { display:flex; align-items:center; gap:12px; margin:0 0 18px; }
+  .loud label { margin:0; white-space:nowrap; font-weight:600; }
+  .loud input { margin:0; flex:1; padding:0; border:0; }
   #msg { margin-top:14px; color:var(--danger); min-height:1.4em; }
 </style>
 </head>
@@ -43,6 +46,7 @@
     <button id="hearCaller" aria-pressed="false">Hear it in <span class="langName">the caller's language</span></button>
   </div>
   <label class="opt"><input id="original" type="checkbox"> <span>Also play the original voice, quietly. Leave this off if you can already hear the speaker, for example on a video call.</span></label>
+  <div class="loud"><label for="loudness">Loudness <span id="loudVal">300%</span></label><input id="loudness" type="range" min="1" max="5" step="0.25" value="3"></div>
   <button id="go">Start listening</button>
 
   <p id="status" aria-live="polite"><span class="dot"></span><span id="statusText">Press Start listening.</span></p>
@@ -65,6 +69,31 @@ function ulawToLinear(u) {
   const s = (((mantissa << 3) + 0x84) << exponent) - 0x84;
   return sign ? -s : s;
 }
+// ---- loudness: boost the voices, then a limiter so loud parts can't distort ----
+// Shared screens (Teams, Zoom) play this audio much quieter than the speakers do.
+const LOUD_KEY = 'listenLoudness';
+let out = null;
+function loudness() {
+  const v = Number(localStorage.getItem(LOUD_KEY));
+  return v >= 1 && v <= 5 ? v : 3;
+}
+function makeOut() {
+  const boost = ctx.createGain(); boost.gain.value = loudness();
+  const limit = ctx.createDynamicsCompressor();
+  limit.threshold.value = -6; limit.knee.value = 0; limit.ratio.value = 20;
+  limit.attack.value = 0.002; limit.release.value = 0.15;
+  const trim = ctx.createGain(); trim.gain.value = 0.9; // headroom for the limiter's fast peaks
+  boost.connect(limit).connect(trim).connect(ctx.destination);
+  return boost;
+}
+function showLoudness() { $('loudVal').textContent = `${Math.round(loudness() * 100)}%`; $('loudness').value = loudness(); }
+$('loudness').addEventListener('input', (e) => {
+  localStorage.setItem(LOUD_KEY, e.target.value);
+  if (out) out.gain.value = loudness();
+  showLoudness();
+});
+showLoudness();
+
 const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 function setStatus(text, isLive = false) {
@@ -182,8 +211,9 @@ $('go').addEventListener('click', async () => {
   await ctx.resume();
   gains.translation = ctx.createGain(); gains.translation.gain.value = 1;
   gains.original = ctx.createGain(); gains.original.gain.value = 0.35;
-  gains.translation.connect(ctx.destination);
-  gains.original.connect(ctx.destination);
+  out = makeOut();
+  gains.translation.connect(out);
+  gains.original.connect(out);
   $('go').textContent = 'Listening';
   $('go').disabled = true;
   setStatus('Connecting…');

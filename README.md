@@ -52,6 +52,11 @@ feed a recorded voice (made once per server run with OpenAI text-to-speech,
 microphone, and play it out loud. A big banner shows the direction ("SPANISH IN → ENGLISH
 OUT"). Handy when nobody at the demo speaks the caller's language.
 
+**Loudness.** The demo and listening pages boost the voices (300% by default, slider from
+100% to 500%, remembered in the browser) and run them through a limiter so loud parts
+don't distort. Screen sharing in Teams or Zoom plays shared audio much quieter than your
+own speakers do.
+
 **Listening link.** The demo page shows a link (`/listen#<code>`) that lets other people
 hear the translation live in their own browser, with the transcript, without the password
 and without being able to talk. They pick English or the caller's language, and can add
