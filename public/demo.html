@@ -203,6 +203,7 @@ let ctx, micStream, worklet, sockets = {}, active = null, ended = true;
 let mode = 'live';           // 'live': translation plays while you talk; 'turns': after you pause
 let latched = null, pressedAt = 0, unlatching = false;
 let sample = null;           // a sample voice playing: { role, frames, src }
+let endReason = '', limitMinutes = 0, warnTimer = null; // why the demo stopped; the server's time limit
 const sampleAudio = {};      // fetched sample voices, by "role-lang"
 let bannerHold = null, bannerTimer = null;
 const frame = [];            // µ-law bytes waiting to fill a 20 ms frame
@@ -486,13 +487,18 @@ function connect(role, params) {
         showError(friendly(m.message));
         if (!settled) { settled = true; reject(new Error(m.message)); } else setStatus('Translation is not working. See the message below.');
       }
-      else if (m.event === 'ended') showError('The demo reached its 15-minute limit. Start again to keep going.');
+      else if (m.event === 'ended') endReason = `The demo reached its ${limitMinutes || 'time'}-minute limit. Click Start again to keep going.`;
       else if ((m.event === 'waiting' && role === 'caller') || (m.event === 'ready' && role === 'agent')) {
         if (m.mode) mode = m.mode;
+        if (m.limitMinutes) limitMinutes = m.limitMinutes;
         settled = true; resolve();
       }
     };
-    ws.onclose = () => { if (!settled) { settled = true; reject(new Error('closed')); } end(); };
+    ws.onclose = () => {
+      if (!settled) { settled = true; reject(new Error('closed')); }
+      // Keep an error the server already explained (wrong password, OpenAI refused, ...).
+      end(endReason || ($('msg').textContent ? '' : 'Lost the connection to the server. Check the window where the server runs, then click Start again.'));
+    };
   });
 }
 
@@ -532,6 +538,7 @@ async function start() {
   $('live').style.display = 'block';
   $('log').textContent = '';
   ended = false;
+  endReason = '';
   setStatus('Connecting…');
 
   const room = randomId();
@@ -553,13 +560,20 @@ async function start() {
   $('modeNote').textContent = mode === 'live'
     ? 'Live mode: the translation starts a few words behind you, while you keep talking.'
     : 'Turn mode: the translation starts when you pause or let go.';
+  if (limitMinutes > 3) {
+    clearTimeout(warnTimer);
+    warnTimer = setTimeout(() => {
+      if (!ended) setStatus(`2 minutes left. The demo stops by itself after ${limitMinutes} minutes; click Start again then.`, true);
+    }, (limitMinutes - 2) * 60 * 1000);
+  }
   if (!$('msg').textContent) setStatus('Ready. Hold a button (or tap to lock it on) and speak.', true);
   else setStatus('Translation is not working. See the message below.');
 }
 
-function end() {
+function end(reason) {
   if (ended) return;
   ended = true;
+  clearTimeout(warnTimer);
   active = null;
   Object.values(sockets).forEach((ws) => ws.close());
   sockets = {};
@@ -575,7 +589,8 @@ function end() {
   for (const role of ['caller', 'agent']) { sampleBtn(role).disabled = true; sampleLabel(role); }
   setButton('caller', false); setButton('agent', false);
   updateBanner();
-  setStatus('Demo ended');
+  setStatus(reason || 'Demo ended');
+  if (reason) showError(reason);
   setListeners(0);
   $('setup').style.display = 'block';
   $('start').textContent = 'Start again';
@@ -623,7 +638,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('start').addEventListener('click', start);
-$('stop').addEventListener('click', end);
+$('stop').addEventListener('click', () => end());
 $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
 </script>
 </body>

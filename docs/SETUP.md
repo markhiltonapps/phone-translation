@@ -104,7 +104,8 @@ key** (Part 1 below).
    caller would hear.
 
 Use headphones if you can, so the speakers don't feed back into the microphone. Each
-demo stops by itself after 15 minutes, and at most 2 run at once.
+demo stops by itself after 60 minutes (set `DEMO_MAX_MINUTES` in `.env` to change it; the page
+warns you 2 minutes before), and at most 2 run at once.
 
 ### Let other people listen (for a meeting or a remote demo)
 

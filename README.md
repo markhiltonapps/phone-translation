@@ -44,7 +44,8 @@ The page captures your microphone, converts it to 8 kHz µ-law (the phone format
 sends it over two websockets that speak the Twilio Media Stream protocol, one for each
 person. So the server bridges them with the same `AudioInterceptor` as a real call. The
 password is checked on each websocket (5 wrong tries locks the IP out for 15 minutes).
-At most 2 demos run at once, and each ends after 15 minutes.
+At most 2 demos run at once, and each ends after `DEMO_MAX_MINUTES` (default 60); the page
+warns 2 minutes before and says why it stopped.
 
 **Sample voices and the banner.** "Play a sample caller" and "Play a sample English reply"
 feed a recorded voice (made once per server run with OpenAI text-to-speech,
@@ -175,6 +176,7 @@ Live mode isn't available on OpenAI's free usage tier.
 | `TRUST_PROXY` | `true` | Read the visitor IP from `X-Forwarded-For` (right behind ngrok/Railway/etc.) |
 | `PUBLIC_HOST` | (required for calls) | `NGROK_DOMAIN` is also accepted |
 | `DEMO_PASSWORD` | (none) | Turns on `/demo`. With no Twilio settings, the app runs the demo only. Set either all of the Twilio call settings (`PUBLIC_HOST`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMBER`, `FORWARD_TO`) or none |
+| `DEMO_MAX_MINUTES` | `60` | A demo stops by itself after this many minutes (1–240), so a forgotten tab stops costing money |
 | `OPENAI_TRANSLATION_MODE` | `live` | `live`: translate while the speaker talks. `turns`: translate after each pause |
 | `OPENAI_TRANSLATE_MODEL` | `gpt-realtime-translate` | Live mode model |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1` | Turns mode model |

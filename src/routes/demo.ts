@@ -22,8 +22,6 @@ const LISTEN_PAGE = path.join(PUBLIC, 'listen.html');
 
 /** At most this many demo conversations at once (each holds two OpenAI sessions). */
 const MAX_ROOMS = 2;
-/** A demo ends by itself after this long, so a forgotten tab stops costing money. */
-const MAX_DEMO_MS = 15 * 60 * 1000;
 /** The "you" side has this long to join after the caller side opens. */
 const JOIN_TIMEOUT_MS = 30 * 1000;
 
@@ -79,6 +77,12 @@ type Listener = {
  */
 const demo: FastifyPluginAsyncTypebox = async (server) => {
   const password = server.config.DEMO_PASSWORD!;
+  // A demo ends by itself after this long, so a forgotten tab stops costing money.
+  const limitMinutes = Math.min(
+    240,
+    Math.max(1, Number(server.config.DEMO_MAX_MINUTES) || 60),
+  );
+  const maxDemoMs = limitMinutes * 60 * 1000;
   const failLimiter = new RateLimiter(5, 15 * 60 * 1000);
   const rooms = new Map<
     string,
@@ -352,7 +356,7 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
         setTimeout(() => {
           tell({ event: 'ended', reason: 'time limit' });
           interceptor.close();
-        }, MAX_DEMO_MS),
+        }, maxDemoMs),
       );
 
       logger.info('Demo started (%s)', language.name);
@@ -394,6 +398,7 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       const ready = {
         event: 'ready',
         mode: server.config.OPENAI_TRANSLATION_MODE,
+        limitMinutes,
       };
       tell(ready);
       // The page listens for transcripts and status on the caller socket.

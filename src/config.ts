@@ -71,6 +71,8 @@ const ConfigSchema = Type.Strict(
     TWILIO_VALIDATE_SIGNATURES: Type.String({ default: 'true' }),
     // Password for the browser-only demo at /demo (no Twilio needed). Unset = demo off.
     DEMO_PASSWORD: Type.Optional(Type.String({ minLength: 8 })),
+    // A demo stops by itself after this many minutes (1-240), so a forgotten tab stops costing money.
+    DEMO_MAX_MINUTES: Type.String({ default: '60', pattern: '^[0-9]{1,3}$' }),
     OPENAI_API_KEY: Type.String({ minLength: 1 }),
     OPENAI_REALTIME_URL: Type.String({
       default: 'wss://api.openai.com/v1/realtime',

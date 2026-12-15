@@ -166,6 +166,8 @@ describe('demo stream', () => {
     const opened = openai.conns.length;
     const { caller, agent } = await startPair('hindi');
     expect(openai.conns.length - opened).toBe(2);
+    // The page learns the time limit, so it can warn before the demo stops.
+    expect((await caller.waitFor('ready')).limitMinutes).toBe(60);
     await waitFor(() => openai.conns.slice(opened).every((c) => c.session));
 
     caller.media('namaste');
