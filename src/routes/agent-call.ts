@@ -1,6 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import VoiceResponse from 'twilio/lib/twiml/VoiceResponse';
 
+import { PhoneConfig } from '@/config';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import {
   publicUrl,
@@ -27,7 +28,8 @@ const describeCaller = (from: string) => {
  * /intercept websocket via the REST API; nothing to configure in Console.
  */
 const agentCall: FastifyPluginAsync = async (server) => {
-  const { config } = server;
+  // Registered only when phoneEnabled(server.config) (see routes/index.ts).
+  const config = server.config as PhoneConfig;
   const preHandler = requireTwilioSignature(server);
   const interceptorFor = (sid?: string) => {
     const map =

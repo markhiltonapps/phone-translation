@@ -1,6 +1,7 @@
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { FastifyBaseLogger } from 'fastify';
 
+import { PhoneConfig } from '@/config';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import PendingCalls from '@/services/PendingCalls';
 import StreamSocket, { StartBaseAudioMessage } from '@/services/StreamSocket';
@@ -12,7 +13,8 @@ import { publicUrl, twilioClient, unavailableTwiml } from '@/services/twilio';
  *  - direction=outbound (you):    attach to the caller's interceptor and start translating.
  */
 const interceptWS: FastifyPluginAsyncTypebox = async (server) => {
-  const { config } = server;
+  // Registered only when phoneEnabled(server.config) (see routes/index.ts).
+  const config = server.config as PhoneConfig;
 
   server.get('/intercept', { websocket: true }, async (socket, req) => {
     const twilio = twilioClient(config);

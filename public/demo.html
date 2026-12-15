@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Translation demo (no phone line)</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#dfe3e8; --bg:#f6f7f9; --brand:#0b5fff; --danger:#d93636; --ok:#1a8f4c; --caller:#7a3df0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif; color:var(--ink); background:var(--bg); padding:24px; }
+  main { max-width:760px; margin:0 auto; background:#fff; border:1px solid var(--line); border-radius:16px; padding:28px; }
+  h1 { font-size:1.35rem; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  label { display:block; font-weight:600; margin:0 0 6px; }
+  input, select { font:inherit; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:10px; margin-bottom:16px; background:#fff; }
+  button { font:inherit; cursor:pointer; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); padding:12px 18px; }
+  button:focus-visible { outline:3px solid #9bbcff; outline-offset:2px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  #live { display:none; }
+  .bar { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+  #status { margin:0; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--muted); margin-right:8px; vertical-align:middle; }
+  .ready .dot { background:var(--ok); }
+  #stop { background:var(--danger); border-color:var(--danger); color:#fff; }
+  .sides { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .side { border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .side h2 { font-size:1rem; margin:0; }
+  .side p { margin:0; color:var(--muted); font-size:.9rem; }
+  .talk { touch-action:none; user-select:none; -webkit-user-select:none; padding:26px 12px; font-size:1.05rem; font-weight:600; text-align:center; }
+  #talkCaller { border-color:var(--caller); color:var(--caller); }
+  #talkAgent { border-color:var(--brand); color:var(--brand); }
+  #talkCaller.on { background:var(--caller); color:#fff; }
+  #talkAgent.on { background:var(--brand); color:#fff; }
+  .try { font-size:.88rem; background:var(--bg); border-radius:10px; padding:8px 10px; }
+  .try q { display:block; color:var(--ink); quotes:none; }
+  .try small { color:var(--muted); }
+  #log { margin-top:18px; display:flex; flex-direction:column; gap:10px; max-height:46vh; overflow:auto; }
+  .msg { max-width:80%; border-radius:12px; padding:8px 12px; background:var(--bg); }
+  .msg.caller { align-self:flex-start; border-left:4px solid var(--caller); }
+  .msg.agent { align-self:flex-end; border-right:4px solid var(--brand); }
+  .msg .orig { font-weight:600; }
+  .msg .tr { color:var(--muted); }
+  .msg .tr::before { content:"→ "; }
+  #msg { margin-top:16px; color:var(--danger); min-height:1.4em; }
+  footer { margin-top:18px; color:var(--muted); font-size:.85rem; }
+  @media (max-width:560px) { .sides { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Live translation demo</h1>
+  <p class="sub">No phone line needed. This page plays both people: the caller and you. Hold a button, speak, let go, and hear the translation.</p>
+
+  <section id="setup">
+    <label for="password">Demo password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="DEMO_PASSWORD from your .env">
+    <label for="lang">Caller's language</label>
+    <select id="lang">
+      <option value="spanish">Spanish</option>
+      <option value="hindi">Hindi</option>
+    </select>
+    <button id="start" class="primary">Start demo</button>
+  </section>
+
+  <section id="live" aria-live="polite">
+    <div class="bar">
+      <p id="status"><span class="dot"></span><span id="statusText">Connecting…</span></p>
+      <button id="stop">End demo</button>
+    </div>
+    <div class="sides">
+      <div class="side">
+        <h2>The caller</h2>
+        <button id="talkCaller" class="talk" disabled>Hold to speak <span class="langName">Spanish</span></button>
+        <p>You'll hear it in English.</p>
+        <div class="try" id="tryCaller"></div>
+      </div>
+      <div class="side">
+        <h2>You</h2>
+        <button id="talkAgent" class="talk" disabled>Hold to speak English</button>
+        <p>The caller hears it in <span class="langName">Spanish</span>.</p>
+        <div class="try"><small>Try saying:</small><q>Hi, thanks for calling. How can I help you today?</q></div>
+      </div>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <p id="msg" role="alert"></p>
+  <footer>Uses your microphone. Headphones work best, so the speakers don't feed back into the mic. Hold the button (or focus it and hold Space) while you talk; translation starts when you let go.</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SAMPLES = {
+  spanish: { name: 'Spanish', lines: [
+    ['Hola, quisiera hacer una cita para el martes.', 'Hello, I would like to make an appointment for Tuesday.'],
+    ['¿Cuánto cuesta y aceptan seguro?', 'How much does it cost, and do you take insurance?'],
+  ] },
+  hindi: { name: 'Hindi', lines: [
+    ['नमस्ते, मुझे मंगलवार के लिए अपॉइंटमेंट चाहिए।', 'Namaste, mujhe Mangalvaar ke liye appointment chahiye.'],
+    ['इसकी कीमत कितनी है?', 'Iski keemat kitni hai?'],
+  ] },
+};
+
+// ---- G.711 µ-law, 8 kHz (what phone lines and the server use) ------------
+function linearToUlaw(sample) {
+  const BIAS = 0x84, CLIP = 32635;
+  let s = Math.max(-32768, Math.min(32767, Math.round(sample)));
+  const sign = s < 0 ? 0x80 : 0;
+  if (sign) s = -s;
+  if (s > CLIP) s = CLIP;
+  s += BIAS;
+  let exponent = 7;
+  for (let mask = 0x4000; (s & mask) === 0 && exponent > 0; exponent -= 1, mask >>= 1);
+  const mantissa = (s >> (exponent + 3)) & 0x0f;
+  return ~(sign | (exponent << 4) | mantissa) & 0xff;
+}
+function ulawToLinear(u) {
+  u = ~u & 0xff;
+  const sign = u & 0x80, exponent = (u >> 4) & 0x07, mantissa = u & 0x0f;
+  const s = (((mantissa << 3) + 0x84) << exponent) - 0x84;
+  return sign ? -s : s;
+}
+const toB64 = (bytes) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
+const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+// ---- state ----------------------------------------------------------------
+let ctx, micStream, worklet, sockets = {}, active = null, ended = true;
+const frame = [];            // µ-law bytes waiting to fill a 20 ms frame
+let inBuf = new Float32Array(0), readPos = 0;
+const play = { caller: { next: 0, nodes: [] }, agent: { next: 0, nodes: [] } };
+const FRAME = 160;           // 20 ms at 8 kHz
+const TAIL_FRAMES = 40;      // 800 ms of silence after you let go ends the turn
+
+function setStatus(text, ready = false) {
+  $('statusText').textContent = text;
+  $('status').classList.toggle('ready', ready);
+}
+function showError(text) { $('msg').textContent = text || ''; }
+
+function sendFrame(role, bytes) {
+  const ws = sockets[role];
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ event: 'media', media: { payload: toB64(bytes) } }));
+}
+
+// Downsample whatever rate the mic runs at to 8 kHz (box filter), then µ-law.
+function onMic(samples) {
+  if (!active) return;
+  const merged = new Float32Array(inBuf.length + samples.length);
+  merged.set(inBuf); merged.set(samples, inBuf.length);
+  inBuf = merged;
+  const ratio = ctx.sampleRate / 8000;
+  while (readPos + ratio <= inBuf.length) {
+    const a = Math.floor(readPos), b = Math.max(a + 1, Math.floor(readPos + ratio));
+    let sum = 0;
+    for (let i = a; i < b; i += 1) sum += inBuf[i];
+    frame.push(linearToUlaw((sum / (b - a)) * 32767));
+    readPos += ratio;
+    if (frame.length === FRAME) sendFrame(active, frame.splice(0, FRAME));
+  }
+  const drop = Math.floor(readPos);
+  inBuf = inBuf.slice(drop); readPos -= drop;
+}
+
+function playUlaw(role, bytes) {
+  const buf = ctx.createBuffer(1, bytes.length, 8000);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < bytes.length; i += 1) ch[i] = ulawToLinear(bytes[i]) / 32768;
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination);
+  const q = play[role];
+  q.next = Math.max(q.next, ctx.currentTime + 0.05);
+  src.start(q.next);
+  q.next += buf.duration;
+  q.nodes.push(src);
+  src.onended = () => { q.nodes = q.nodes.filter((n) => n !== src); };
+}
+function stopPlayback() {
+  for (const q of Object.values(play)) { q.nodes.forEach((n) => { try { n.stop(); } catch {} }); q.nodes = []; q.next = 0; }
+}
+
+// ---- hold to talk -------------------------------------------------------
+function press(role) {
+  if (ended || active) return;
+  stopPlayback(); // talking over the translation cuts it off, like a real call
+  active = role; frame.length = 0; inBuf = new Float32Array(0); readPos = 0;
+  $(role === 'caller' ? 'talkCaller' : 'talkAgent').classList.add('on');
+}
+function release(role) {
+  if (active !== role) return;
+  active = null;
+  $(role === 'caller' ? 'talkCaller' : 'talkAgent').classList.remove('on');
+  if (frame.length) { while (frame.length < FRAME) frame.push(0xff); sendFrame(role, frame.splice(0, FRAME)); }
+  const silence = new Uint8Array(FRAME).fill(0xff);
+  for (let i = 0; i < TAIL_FRAMES; i += 1) sendFrame(role, silence);
+}
+function wireTalk(id, role) {
+  const btn = $(id);
+  btn.addEventListener('pointerdown', (e) => { btn.setPointerCapture(e.pointerId); press(role); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, () => release(role));
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  btn.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(role); } });
+  btn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(role); } });
+  btn.addEventListener('blur', () => release(role));
+}
+wireTalk('talkCaller', 'caller');
+wireTalk('talkAgent', 'agent');
+
+// ---- transcript -----------------------------------------------------------
+// side "caller": heard = what the caller said, said = English translation.
+// side "agent":  heard = what you said,        said = translation for the caller.
+const open = { caller: null, agent: null };
+function addTranscript({ side, kind, text }) {
+  let bubble = open[side];
+  if (!bubble || (kind === 'heard' && bubble.dataset.heard)) {
+    bubble = document.createElement('div');
+    bubble.className = `msg ${side}`;
+    bubble.innerHTML = '<div class="orig"></div><div class="tr"></div>';
+    $('log').appendChild(bubble);
+    open[side] = bubble;
+  }
+  bubble.querySelector(kind === 'heard' ? '.orig' : '.tr').textContent = text;
+  if (kind === 'heard') bubble.dataset.heard = '1'; else bubble.dataset.said = '1';
+  if (bubble.dataset.heard && bubble.dataset.said) open[side] = null;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function friendly(message) {
+  if (/401|invalid_api_key|Incorrect API key/i.test(message)) return 'OpenAI rejected the API key. Check OPENAI_API_KEY in .env and restart the server.';
+  if (/429|quota|billing/i.test(message)) return 'OpenAI says the account is out of credit or rate limited. Check billing at platform.openai.com.';
+  if (/model/i.test(message)) return `OpenAI model problem: ${message}. Check OPENAI_REALTIME_MODEL.`;
+  return message;
+}
+
+// ---- connect ----------------------------------------------------------------
+function connect(role, params) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/demo/stream`);
+    sockets[role] = ws;
+    let settled = false;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ event: 'connected', protocol: 'Call' }));
+      ws.send(JSON.stringify({ event: 'start', start: { streamSid: `demo-${role}`, callSid: `demo-${role}`, customParameters: { ...params, role } } }));
+    };
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.event === 'media') playUlaw(role, fromB64(m.media.payload));
+      else if (m.event === 'transcript') addTranscript(m);
+      else if (m.event === 'error') {
+        showError(friendly(m.message));
+        if (!settled) { settled = true; reject(new Error(m.message)); } else setStatus('Translation is not working. See the message below.');
+      }
+      else if (m.event === 'ended') showError('The demo reached its 15-minute limit. Start again to keep going.');
+      else if ((m.event === 'waiting' && role === 'caller') || (m.event === 'ready' && role === 'agent')) { settled = true; resolve(); }
+    };
+    ws.onclose = () => { if (!settled) { settled = true; reject(new Error('closed')); } end(); };
+  });
+}
+
+async function start() {
+  showError('');
+  const password = $('password').value;
+  const lang = $('lang').value;
+  if (!password) { showError('Enter the demo password (DEMO_PASSWORD in your .env).'); return; }
+
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    showError('Microphone blocked. Allow it in the browser (and open this page at http://localhost, not an IP address).');
+    return;
+  }
+
+  ctx = new AudioContext();
+  const code = `class Tap extends AudioWorkletProcessor { process(inputs) { const ch = inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; } } registerProcessor('tap', Tap);`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+  const source = ctx.createMediaStreamSource(micStream);
+  worklet = new AudioWorkletNode(ctx, 'tap');
+  worklet.port.onmessage = (e) => onMic(e.data);
+  const mute = ctx.createGain(); mute.gain.value = 0; // keep the graph running without echoing the mic
+  source.connect(worklet).connect(mute).connect(ctx.destination);
+
+  const sample = SAMPLES[lang];
+  document.querySelectorAll('.langName').forEach((el) => { el.textContent = sample.name; });
+  $('tryCaller').innerHTML = `<small>Don't speak ${sample.name}? Read one of these aloud:</small>`;
+  for (const [line, hint] of sample.lines) {
+    const q = document.createElement('q'); q.textContent = line; $('tryCaller').appendChild(q);
+    const s = document.createElement('small'); s.textContent = hint; $('tryCaller').appendChild(s);
+  }
+
+  $('setup').style.display = 'none';
+  $('live').style.display = 'block';
+  $('log').textContent = '';
+  ended = false;
+  setStatus('Connecting…');
+
+  const room = randomId();
+  try {
+    await connect('caller', { password, lang, room });
+    await connect('agent', { password, room });
+  } catch {
+    end();
+    return;
+  }
+  $('talkCaller').disabled = false;
+  $('talkAgent').disabled = false;
+  if (!$('msg').textContent) setStatus('Ready. Hold a button and speak.', true);
+  else setStatus('Translation is not working. See the message below.');
+}
+
+function end() {
+  if (ended) return;
+  ended = true;
+  active = null;
+  Object.values(sockets).forEach((ws) => ws.close());
+  sockets = {};
+  stopPlayback();
+  micStream?.getTracks().forEach((t) => t.stop());
+  ctx?.close();
+  $('talkCaller').disabled = true;
+  $('talkAgent').disabled = true;
+  document.querySelectorAll('.talk').forEach((b) => b.classList.remove('on'));
+  setStatus('Demo ended');
+  $('setup').style.display = 'block';
+  $('start').textContent = 'Start again';
+}
+
+$('start').addEventListener('click', start);
+$('stop').addEventListener('click', end);
+$('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
+</script>
+</body>
+</html>

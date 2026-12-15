@@ -2,18 +2,18 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Twilio from 'twilio';
 import VoiceResponse from 'twilio/lib/twiml/VoiceResponse';
 
-import { Config } from '@/config';
+import { PhoneConfig } from '@/config';
 import { CallerLanguage } from '@/languages';
 
 let client: ReturnType<typeof Twilio> | undefined;
 
-export const twilioClient = (config: Config) => {
+export const twilioClient = (config: PhoneConfig) => {
   client ??= Twilio(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN);
   return client;
 };
 
 /** Absolute https URL on this server, as Twilio will request (and sign) it. */
-export const publicUrl = (config: Config, path: string) =>
+export const publicUrl = (config: PhoneConfig, path: string) =>
   `https://${config.PUBLIC_HOST}${path}`;
 
 /**
@@ -23,14 +23,15 @@ export const publicUrl = (config: Config, path: string) =>
 export const requireTwilioSignature =
   (server: FastifyInstance) =>
   async (req: FastifyRequest, reply: FastifyReply) => {
-    if (server.config.TWILIO_VALIDATE_SIGNATURES !== 'true') return;
+    const config = server.config as PhoneConfig;
+    if (config.TWILIO_VALIDATE_SIGNATURES !== 'true') return;
     const signature = req.headers['x-twilio-signature'];
     const valid =
       typeof signature === 'string' &&
       Twilio.validateRequest(
-        server.config.TWILIO_AUTH_TOKEN,
+        config.TWILIO_AUTH_TOKEN,
         signature,
-        publicUrl(server.config, req.url),
+        publicUrl(config, req.url),
         (req.body as Record<string, string>) ?? {},
       );
     if (!valid) {

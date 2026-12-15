@@ -1,6 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import VoiceResponse from 'twilio/lib/twiml/VoiceResponse';
 
+import { PhoneConfig } from '@/config';
 import { CallerLanguage, MENU_PROMPTS, byDigit, byKey } from '@/languages';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import PendingCalls from '@/services/PendingCalls';
@@ -23,7 +24,8 @@ const MAX_MENU_ATTEMPTS = 2;
  *    chosen language as a `lang` parameter, so the keypad menu is skipped.
  */
 const incomingCall: FastifyPluginAsync = async (server) => {
-  const { config } = server;
+  // Registered only when phoneEnabled(server.config) (see routes/index.ts).
+  const config = server.config as PhoneConfig;
   const preHandler = requireTwilioSignature(server);
   const maxCalls = Number(config.MAX_CONCURRENT_CALLS) || 1;
 

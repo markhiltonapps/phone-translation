@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { FastifyPluginAsync, FastifyReply } from 'fastify';
 import Twilio from 'twilio';
 
-import { Config, agentIdentity, webCallingEnabled } from '@/config';
+import { PhoneConfig, agentIdentity, webCallingEnabled } from '@/config';
+import RateLimiter, { passwordMatches } from '@/services/RateLimiter';
 
 const { AccessToken } = Twilio.jwt;
 const { VoiceGrant } = AccessToken;
@@ -23,45 +24,8 @@ const SDK_PATH = path.join(
   '../dist/twilio.min.js',
 );
 
-/** Fixed-window counter per key (IP). In-memory: fine for one instance. */
-class RateLimiter {
-  #hits = new Map<string, { count: number; resetAt: number }>();
-
-  constructor(
-    private readonly limit: number,
-    private readonly windowMs: number,
-  ) {}
-
-  /** True while the key has used up its allowance for this window. */
-  blocked(key: string) {
-    const entry = this.#hits.get(key);
-    return !!entry && entry.resetAt >= Date.now() && entry.count >= this.limit;
-  }
-
-  /** Counts a hit; returns false once the key is over its limit. */
-  hit(key: string) {
-    const now = Date.now();
-    if (this.#hits.size > 10_000) {
-      for (const [k, v] of this.#hits)
-        if (v.resetAt < now) this.#hits.delete(k);
-    }
-    const entry = this.#hits.get(key);
-    if (!entry || entry.resetAt < now) {
-      this.#hits.set(key, { count: 1, resetAt: now + this.windowMs });
-      return true;
-    }
-    entry.count += 1;
-    return entry.count <= this.limit;
-  }
-}
-
-const sha256 = (s: string) =>
-  new Uint8Array(createHash('sha256').update(s).digest());
-const passwordMatches = (given: unknown, expected: string) =>
-  typeof given === 'string' && timingSafeEqual(sha256(given), sha256(expected));
-
 const voiceToken = (
-  config: Config,
+  config: PhoneConfig,
   identity: string,
   ttl: number,
   incomingAllow: boolean,
@@ -88,7 +52,8 @@ const voiceToken = (
  *   POST /token/caller, /token/agent   short-lived Twilio Voice access tokens
  */
 const web: FastifyPluginAsync = async (server) => {
-  const { config } = server;
+  // Registered only when phoneEnabled(server.config) (see routes/index.ts).
+  const config = server.config as PhoneConfig;
   const callerLimiter = new RateLimiter(
     Number(config.WEB_CALLS_PER_HOUR) || 10,
     60 * 60 * 1000,

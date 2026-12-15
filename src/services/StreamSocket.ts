@@ -88,6 +88,13 @@ export default class StreamSocket {
     this.socket.on('message', this.onMessage);
     this.socket.on('close', () => {
       this.logger.info('WebSocket connection closed');
+      // A dropped connection (no "stop" message) must still end the call,
+      // or its OpenAI sessions stay open.
+      this.fireStop({
+        event: 'stop',
+        sequenceNumber: -1,
+        stop: { accountSid: '', callSid: '' },
+      });
     });
     this.socket.on('error', (err) => {
       this.logger.error(`WebSocket error: ${err}`);
@@ -164,6 +171,18 @@ export default class StreamSocket {
     }
   };
 
+  /** Runs the stop callbacks once, for a "stop" message or a closed socket. */
+  private fireStop(message: StopBaseAudioMessage) {
+    const callbacks = this.onStopCallback;
+    this.onMediaCallback = [];
+    this.onStartCallback = [];
+    this.onConnectedCallback = [];
+    this.onStopCallback = [];
+    callbacks.forEach((cb) =>
+      cb({ ...message, interceptorKey: this.interceptorKey }),
+    );
+  }
+
   /**
    * Routes the message to the correct callback
    * @param message
@@ -185,13 +204,7 @@ export default class StreamSocket {
       } else if (parsed.event === 'media') {
         this.onMediaCallback.map((cb) => cb(parsed));
       } else if (parsed.event === 'stop') {
-        this.onMediaCallback = [];
-        this.onStartCallback = [];
-        this.onConnectedCallback = [];
-
-        this.onStopCallback.map((cb) =>
-          cb({ ...parsed, interceptorKey: this.interceptorKey }),
-        );
+        this.fireStop(parsed);
       } else if (parsed.event === 'connected') {
         this.onConnectedCallback.map((cb) => cb(parsed));
       } else if (parsed.event === 'mark') {

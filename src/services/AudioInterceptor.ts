@@ -14,6 +14,19 @@ type AudioInterceptorOptions = {
   callerNumber: string;
   /** Called once when the interceptor shuts down (used to drop it from the registry). */
   onClose?: () => void;
+  /**
+   * Live transcripts: 'heard' is what a speaker said, 'said' is the
+   * translation. side 'caller' = caller -> English, 'agent' = you -> caller.
+   */
+  onTranscript?: (
+    side: 'caller' | 'agent',
+    kind: 'heard' | 'said',
+    text: string,
+  ) => void;
+  /** OpenAI rejected a request or its socket failed (e.g. a bad API key). */
+  onError?: (side: 'caller' | 'agent', message: string) => void;
+  /** Ignore this much of your audio at first (phone keypress tone). Default 1000. */
+  agentLeadInMs?: number;
 };
 
 type BufferedMessage = {
@@ -55,6 +68,12 @@ export default class AudioInterceptor {
 
   readonly #onClose?: () => void;
 
+  readonly #onTranscript?: AudioInterceptorOptions['onTranscript'];
+
+  readonly #onError?: AudioInterceptorOptions['onError'];
+
+  readonly #agentLeadInMs: number;
+
   #callerSocket?: StreamSocket;
 
   #agentSocket?: StreamSocket;
@@ -76,6 +95,9 @@ export default class AudioInterceptor {
     this.callerCallSid = options.callerCallSid;
     this.callerNumber = options.callerNumber;
     this.#onClose = options.onClose;
+    this.#onTranscript = options.onTranscript;
+    this.#onError = options.onError;
+    this.#agentLeadInMs = options.agentLeadInMs ?? 1000;
     this.setupOpenAISockets();
   }
 
@@ -127,9 +149,8 @@ export default class AudioInterceptor {
     // Skip the first second of your audio so the keypress tone / line click
     // from accepting the call isn't sent off for translation.
     const now = Date.now();
-    if (!this.#agentFirstAudioTime) {
-      this.#agentFirstAudioTime = now;
-    } else if (now - this.#agentFirstAudioTime >= 1000) {
+    this.#agentFirstAudioTime ??= now;
+    if (now - this.#agentFirstAudioTime >= this.#agentLeadInMs) {
       this.appendAudio(this.#agentOpenAISocket, message.media.payload);
     }
   }
@@ -227,9 +248,15 @@ export default class AudioInterceptor {
         // Transcripts are call content: debug level only.
         case 'conversation.item.input_audio_transcription.completed':
           this.logger.debug(`[${label}] heard: ${event.transcript}`);
+          if (event.transcript) {
+            this.#onTranscript?.(label, 'heard', event.transcript);
+          }
           break;
         case 'response.output_audio_transcript.done':
           this.logger.debug(`[${label}] said: ${event.transcript}`);
+          if (event.transcript) {
+            this.#onTranscript?.(label, 'said', event.transcript);
+          }
           break;
         case 'session.updated':
           this.logger.info(`[${label}] OpenAI session configured`);
@@ -237,6 +264,10 @@ export default class AudioInterceptor {
         case 'error':
           this.logger.error(
             `[${label}] OpenAI error: ${JSON.stringify(event.error)}`,
+          );
+          this.#onError?.(
+            label,
+            (event.error as { message?: string })?.message ?? 'OpenAI error',
           );
           break;
         default:
@@ -246,6 +277,7 @@ export default class AudioInterceptor {
 
     socket.on('error', (error: Error) => {
       this.logger.error(`[${label}] OpenAI socket error: ${error}`);
+      this.#onError?.(label, error.message);
     });
     socket.on('close', (code, reason) => {
       this.logger.info(

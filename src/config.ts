@@ -29,15 +29,16 @@ const ConfigSchema = Type.Strict(
     LOG_LEVEL: Type.String({ default: 'info' }),
     API_HOST: Type.String({ default: '0.0.0.0' }),
     API_PORT: Type.String({ default: '5050' }),
+    // --- Phone calling: all five of these, or none (demo only) ---
     // Public hostname Twilio reaches this server on (no scheme), e.g. abc123.ngrok.app
-    PUBLIC_HOST: Type.String({ minLength: 1 }),
-    TWILIO_ACCOUNT_SID: Type.String({ pattern: '^AC' }),
-    TWILIO_AUTH_TOKEN: Type.String({ minLength: 1 }),
+    PUBLIC_HOST: Type.Optional(Type.String({ minLength: 1 })),
+    TWILIO_ACCOUNT_SID: Type.Optional(Type.String({ pattern: '^AC' })),
+    TWILIO_AUTH_TOKEN: Type.Optional(Type.String({ minLength: 1 })),
     // The Twilio number callers dial. Also used as caller ID when ringing your cell.
-    TWILIO_NUMBER: Type.String({ pattern: E164 }),
+    TWILIO_NUMBER: Type.Optional(Type.String({ pattern: E164 })),
     // Where calls ring: your cell (E.164, e.g. +15551234567) or your browser
     // (client:<name>, answered on the /agent page).
-    FORWARD_TO: Type.String({ pattern: `${E164}|${CLIENT}` }),
+    FORWARD_TO: Type.Optional(Type.String({ pattern: `${E164}|${CLIENT}` })),
     // Seconds to ring before telling the caller nobody is available.
     FORWARD_RING_TIMEOUT: Type.String({ default: '25' }),
     // Calls bridged (or being set up) at once. Extra callers hear "unavailable".
@@ -56,6 +57,8 @@ const ConfigSchema = Type.Strict(
     TRUST_PROXY: Type.String({ default: 'true' }),
     // Reject HTTP webhooks that lack a valid X-Twilio-Signature. Only disable for local curl testing.
     TWILIO_VALIDATE_SIGNATURES: Type.String({ default: 'true' }),
+    // Password for the browser-only demo at /demo (no Twilio needed). Unset = demo off.
+    DEMO_PASSWORD: Type.Optional(Type.String({ minLength: 8 })),
     OPENAI_API_KEY: Type.String({ minLength: 1 }),
     OPENAI_REALTIME_URL: Type.String({
       default: 'wss://api.openai.com/v1/realtime',
@@ -77,6 +80,22 @@ const ajv = new Ajv({
 
 export type Config = Static<typeof ConfigSchema>;
 
+const PHONE_KEYS = [
+  'PUBLIC_HOST',
+  'TWILIO_ACCOUNT_SID',
+  'TWILIO_AUTH_TOKEN',
+  'TWILIO_NUMBER',
+  'FORWARD_TO',
+] as const;
+
+/** Config once phone calling is known to be set up (all PHONE_KEYS present). */
+export type PhoneConfig = Config &
+  Required<Pick<Config, (typeof PHONE_KEYS)[number]>>;
+
+/** True when the Twilio settings are present, so phone/browser calling runs. */
+export const phoneEnabled = (c: Config): c is PhoneConfig =>
+  PHONE_KEYS.every((k) => !!c[k]);
+
 const configPlugin: FastifyPluginAsync = async (server) => {
   // Blank lines copied from .env.sample (KEY=) mean "not set".
   for (const key of Object.keys(ConfigSchema.properties)) {
@@ -96,7 +115,21 @@ const configPlugin: FastifyPluginAsync = async (server) => {
   }
 
   const config = process.env as Config;
-  if (config.FORWARD_TO.startsWith('client:')) {
+  const missingPhone = PHONE_KEYS.filter((k) => !config[k]);
+  if (missingPhone.length === PHONE_KEYS.length) {
+    if (!config.DEMO_PASSWORD) {
+      throw new Error(
+        `Nothing to run: set the Twilio settings (${PHONE_KEYS.join(', ')}) ` +
+          'for calls, or DEMO_PASSWORD for the browser-only demo.',
+      );
+    }
+  } else if (missingPhone.length) {
+    throw new Error(
+      `Phone calling needs all Twilio settings; missing: ${missingPhone.join(', ')}`,
+    );
+  }
+
+  if (config.FORWARD_TO?.startsWith('client:')) {
     const missing = [
       'TWILIO_API_KEY_SID',
       'TWILIO_API_KEY_SECRET',
@@ -118,7 +151,7 @@ export const webCallingEnabled = (c: Config) =>
   !!(c.TWILIO_API_KEY_SID && c.TWILIO_API_KEY_SECRET && c.TWILIO_TWIML_APP_SID);
 
 /** "client:owner" -> "owner"; undefined when calls ring a phone. */
-export const agentIdentity = (c: Config) =>
+export const agentIdentity = (c: PhoneConfig) =>
   c.FORWARD_TO.startsWith('client:') ? c.FORWARD_TO.slice(7) : undefined;
 
 declare module 'fastify' {

@@ -54,8 +54,21 @@ export const startMockOpenAI = (port: number) => {
         const target = /into English/.test(conn.session.instructions)
           ? 'EN'
           : 'XX';
-        const text = `${target}<-${Buffer.from(msg.audio, 'base64')}`;
+        const heard = Buffer.from(msg.audio, 'base64').toString();
+        const text = `${target}<-${heard}`;
         ws.send(JSON.stringify({ type: 'input_audio_buffer.speech_stopped' }));
+        ws.send(
+          JSON.stringify({
+            type: 'conversation.item.input_audio_transcription.completed',
+            transcript: heard,
+          }),
+        );
+        ws.send(
+          JSON.stringify({
+            type: 'response.output_audio_transcript.done',
+            transcript: text,
+          }),
+        );
         ws.send(
           JSON.stringify({
             type: 'response.output_audio.delta',

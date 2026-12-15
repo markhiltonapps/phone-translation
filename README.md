@@ -9,6 +9,10 @@ their language. Either side can be a phone or a web browser:
 | Opens your site (`/`), clicks **Español** or **हिंदी** | Your cell rings | + browser setup |
 | Either of the above | The `/agent` page rings in your browser; click Accept | + browser setup, `FORWARD_TO=client:owner` |
 
+**No phone line yet?** The `/demo` page runs the same translation in one browser tab, with
+only an OpenAI key: hold a button to speak as the caller, hold the other to answer in
+English. See [Try it first](docs/SETUP.md#try-it-first-browser-demo-no-phone-line-10-minutes).
+
 | Caller page (`/`) | Your answering page (`/agent`) |
 |---|---|
 | ![Caller page](docs/caller-page.png) | ![Agent page](docs/agent-page.png) |
@@ -28,6 +32,20 @@ Caller ──► Twilio number or web page ──► /incoming-call ──► (m
                              ▲ REST: dial FORWARD_TO (cell or /agent page)
 ```
 
+### Browser-only demo (`/demo`)
+
+![Demo page](docs/demo-page.png)
+
+Set only `OPENAI_API_KEY` and `DEMO_PASSWORD`, run `npm run dev`, and open
+http://localhost:5050/demo. With no Twilio settings the app runs in demo-only mode: the
+phone routes are off and `/` redirects to `/demo`. With both, everything runs.
+
+The page captures your microphone, converts it to 8 kHz µ-law (the phone format), and
+sends it over two websockets that speak the Twilio Media Stream protocol, one for each
+person. So the server bridges them with the same `AudioInterceptor` as a real call. The
+password is checked on each websocket (5 wrong tries locks the IP out for 15 minutes).
+At most 2 demos run at once, and each ends after 15 minutes.
+
 ## What changed from the upstream sample
 
 | | Upstream | This version |
@@ -39,7 +57,8 @@ Caller ──► Twilio number or web page ──► /incoming-call ──► (m
 | OpenAI | beta interface plus `gpt-4o-realtime-preview-2024-10-01` (both shut down) | GA interface plus `gpt-realtime-2.1` (configurable) |
 | Browser | no | Caller page at `/` and answering page at `/agent` (Twilio Voice JS SDK) |
 | Security | none | Twilio signature check on every webhook. The websocket only accepts calls a signed webhook just connected. Per-IP limits on browser tokens; concurrency cap |
-| Tests | none | End-to-end tests for phone and browser flows (`npm test`) |
+| Demo | none | `/demo`: try the translation in one browser tab, no phone line or Twilio account |
+| Tests | none | End-to-end tests for phone, browser, and demo flows (`npm test`) |
 
 ## Setup
 
@@ -106,8 +125,8 @@ version uses `gpt-realtime-2.1`, which accepts µ-law directly.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `TWILIO_NUMBER` | (required) | The number callers dial. It is also the caller ID shown on your cell |
-| `FORWARD_TO` | (required) | Your cell (E.164) or `client:owner` to answer on `/agent`. `FORWARD_TO_NUMBER` is also accepted |
+| `TWILIO_NUMBER` | (required for calls) | The number callers dial. It is also the caller ID shown on your cell |
+| `FORWARD_TO` | (required for calls) | Your cell (E.164) or `client:owner` to answer on `/agent`. `FORWARD_TO_NUMBER` is also accepted |
 | `FORWARD_RING_TIMEOUT` | `25` | Seconds before the caller hears the "unavailable" message. Keep it below your voicemail pickup time |
 | `MAX_CONCURRENT_CALLS` | `1` | Extra callers hear "unavailable" in their language instead of ringing you mid-call |
 | `TWILIO_API_KEY_SID` / `_SECRET` | (none) | Browser calling: API key for access tokens |
@@ -115,7 +134,8 @@ version uses `gpt-realtime-2.1`, which accepts µ-law directly.
 | `AGENT_PASSWORD` | (none) | Password for `/agent`; required with `FORWARD_TO=client:…`. Five wrong tries lock that IP out for 15 minutes |
 | `WEB_CALLS_PER_HOUR` | `10` | Browser call tokens per visitor IP per hour |
 | `TRUST_PROXY` | `true` | Read the visitor IP from `X-Forwarded-For` (right behind ngrok/Railway/etc.) |
-| `PUBLIC_HOST` | (required) | `NGROK_DOMAIN` is also accepted |
+| `PUBLIC_HOST` | (required for calls) | `NGROK_DOMAIN` is also accepted |
+| `DEMO_PASSWORD` | (none) | Turns on `/demo`. With no Twilio settings, the app runs the demo only. Set either all of the Twilio call settings (`PUBLIC_HOST`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMBER`, `FORWARD_TO`) or none |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1` | |
 | `OPENAI_VOICE` | `marin` | Voice for translated speech |
 | `TWILIO_VALIDATE_SIGNATURES` | `true` | Only disable for local curl experiments |

@@ -3,6 +3,10 @@
 This guide takes you from nothing to a working translated call. Allow 45–60 minutes.
 Do the parts in order: later parts need values from earlier ones.
 
+**Just want to hear it work?** Start with
+[Try it first: browser demo, no phone line](#try-it-first-browser-demo-no-phone-line-10-minutes).
+It needs only an OpenAI key, takes about 10 minutes, and runs on your own computer.
+
 > **Twilio's free trial can't run this app.** Trial accounts block `<Stream>`, the
 > feature that carries call audio to the translator. They also block calls to a browser,
 > and they don't allow outbound calls with your own instructions. You must upgrade
@@ -29,6 +33,70 @@ chat, email, or a GitHub file.**
 | `TWILIO_API_KEY_SECRET` | 32 characters | Part 7 (browser calling only) |
 | `TWILIO_TWIML_APP_SID` | `AP` + 32 characters | Part 7 (browser calling only) |
 | `AGENT_PASSWORD` | you make it up | Part 7 (answer-in-browser only) |
+| `DEMO_PASSWORD` | you make it up | Browser demo only |
+
+---
+
+## Try it first: browser demo, no phone line (10 minutes)
+
+You can hear the translation working before you touch Twilio, buy a number, or set up
+ngrok. The demo page plays both people: you hold one button and speak as the caller
+(in Spanish or Hindi), then hold the other and answer in English. It uses the same
+translation code as real calls. All you need is **Node.js**, **Git**, and an **OpenAI API
+key** (Part 1 below).
+
+1. Do **Part 1** (OpenAI API key) below.
+2. Install Node.js 20 or newer from https://nodejs.org (the LTS button) and Git from
+   https://git-scm.com.
+3. Get the code (open Terminal on a Mac, or PowerShell on Windows):
+
+   ```bash
+   git clone https://github.com/markhiltonapps/phone-translation.git
+   ```
+   ```bash
+   cd phone-translation
+   ```
+   ```bash
+   git checkout web-calling
+   ```
+   ```bash
+   npm install
+   ```
+
+4. In the `phone-translation` folder, create a file named `.env` with just these two lines.
+   Paste your real key in your editor, not into any chat, and make up a password:
+
+   ```
+   OPENAI_API_KEY=sk-proj-your-key-here
+   DEMO_PASSWORD=pick-a-password
+   ```
+
+   Don't copy `.env.sample` for the demo. Its placeholder Twilio values would make the
+   app try to start phone calling too.
+
+5. Start the app:
+
+   ```bash
+   npm run dev
+   ```
+
+   Leave the window open. When it says `Server listening`, it's ready.
+
+6. In Chrome, Edge, or Safari, open **http://localhost:5050/demo**. Use `localhost`, not
+   an IP address. Browsers only allow the microphone on `localhost` or `https://` pages.
+7. Enter your `DEMO_PASSWORD`, pick the caller's language, and click **Start demo**.
+   Allow the microphone.
+8. Hold **Hold to speak Spanish** (or Hindi), say a sentence, and let go. If you don't
+   speak the language, read one of the sample sentences on the page. After a second or
+   two you hear the English translation, and both lines appear in the transcript.
+9. Hold **Hold to speak English** and answer. You hear the Spanish (or Hindi) the
+   caller would hear.
+
+Use headphones if you can, so the speakers don't feed back into the microphone. Each
+demo stops by itself after 15 minutes, and at most 2 run at once.
+
+When you're ready for real calls, carry on with Part 2. Your `.env` will grow to hold
+the Twilio values; you can keep `DEMO_PASSWORD` in it, and `/demo` keeps working.
 
 ---
 

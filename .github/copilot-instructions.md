@@ -23,7 +23,7 @@ Realtime sessions translate live in both directions. Flex, TaskRouter and Studio
 npm install
 cp .env.sample .env     # fill in; never commit .env
 npm test                # e2e flow test with fake Twilio + mock OpenAI (no credentials needed)
-npm run dev             # dev server on API_PORT (5050)
+npm run dev             # dev server on API_PORT (5050); /demo needs only OPENAI_API_KEY + DEMO_PASSWORD
 ngrok http 5050         # put the hostname into PUBLIC_HOST
 ```
 
@@ -38,8 +38,10 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `src/services/twilio.ts`: Twilio client, signature validation, shared TwiML.
 - `src/services/PendingCalls.ts`: CallSids a signed webhook just connected (gate for `/intercept`).
 - `src/routes/web.ts`: pages, Voice SDK file, access tokens, rate limits.
+- `src/routes/demo.ts` + `public/demo.html`: browser-only demo at `/demo` (no Twilio). The page sends 8 kHz µ-law over two Media-Stream-style websockets, so it reuses `AudioInterceptor`. Needs only `OPENAI_API_KEY` + `DEMO_PASSWORD`; without Twilio settings, only the demo routes are registered (`routes/index.ts`).
+- `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).
-- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `helpers.ts`.
+- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `demo.test.ts` (demo-only mode), `helpers.ts`.
 
 ## Agent boundaries
 
