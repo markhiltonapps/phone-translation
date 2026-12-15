@@ -228,10 +228,11 @@ function addTranscript({ side, kind, text }) {
 }
 
 function friendly(message) {
-  if (/401|invalid_api_key|Incorrect API key/i.test(message)) return 'OpenAI rejected the API key. Check OPENAI_API_KEY in .env and restart the server.';
-  if (/429|quota|billing/i.test(message)) return 'OpenAI says the account is out of credit or rate limited. Check billing at platform.openai.com.';
-  if (/model/i.test(message)) return `OpenAI model problem: ${message}. Check OPENAI_REALTIME_MODEL.`;
-  return message;
+  let hint = '';
+  if (/\b401\b|invalid_api_key|Incorrect API key/i.test(message)) hint = 'Check OPENAI_API_KEY in .env, then restart the server.';
+  else if (/\b429\b|quota|billing|rate limit/i.test(message)) hint = 'Check that the key belongs to the OpenAI organization and project that has credit, and that the project has no budget limit blocking it.';
+  else if (/\b40[34]\b|model/i.test(message)) hint = 'The key may not have access to this model. Check OPENAI_REALTIME_MODEL and the project\'s model permissions.';
+  return hint ? `${message} ${hint}` : message;
 }
 
 // ---- connect ----------------------------------------------------------------

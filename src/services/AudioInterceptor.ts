@@ -275,7 +275,32 @@ export default class AudioInterceptor {
       }
     });
 
+    // If OpenAI refuses the connection (bad key, no quota, unknown model),
+    // read its explanation instead of ws's bare "Unexpected server response".
+    let refused = false;
+    socket.on('unexpected-response', (_req, res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        let detail = body.slice(0, 500);
+        try {
+          detail = JSON.parse(body)?.error?.message ?? detail;
+        } catch {
+          // not JSON: keep the raw text
+        }
+        const message = `OpenAI refused the connection (HTTP ${res.statusCode}): ${detail}`;
+        this.logger.error(`[${label}] ${message}`);
+        refused = true;
+        this.#onError?.(label, message);
+        socket.terminate();
+      });
+    });
+
     socket.on('error', (error: Error) => {
+      if (refused) return; // already reported, with OpenAI's reason
       this.logger.error(`[${label}] OpenAI socket error: ${error}`);
       this.#onError?.(label, error.message);
     });
