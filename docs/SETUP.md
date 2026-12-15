@@ -93,6 +93,9 @@ key** (Part 1 below).
    start talking. If you don't speak the language, read one of the sample sentences on the
    page. The English translation starts a few words behind you while you keep talking, and
    both lines fill in on the transcript. Tap again (or let go) to stop.
+   No Spanish speaker handy? Click **▶ Play a sample Spanish caller** instead: a recorded
+   caller speaks into the translator, and the banner shows **SPANISH IN → ENGLISH OUT**.
+   **▶ Play a sample English reply** does the reverse.
 9. Hold **Hold to speak English** and answer. You hear the Spanish (or Hindi) the
    caller would hear.
 

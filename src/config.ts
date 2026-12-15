@@ -88,6 +88,11 @@ const ConfigSchema = Type.Strict(
     // Voice for translated speech in turns mode (both directions).
     OPENAI_VOICE: Type.String({ default: 'marin' }),
     FORWARD_AUDIO_BEFORE_TRANSLATION: Type.String({ default: 'false' }),
+    // Demo only: the voice of the "Play a sample" buttons on /demo.
+    OPENAI_TTS_MODEL: Type.String({ default: 'gpt-4o-mini-tts' }),
+    OPENAI_SPEECH_URL: Type.String({
+      default: 'https://api.openai.com/v1/audio/speech',
+    }),
   }),
 );
 

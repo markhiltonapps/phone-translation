@@ -3,6 +3,7 @@
  * and DEMO_PASSWORD. The page opens two Media Stream style websockets, one
  * for the caller and one for you.
  */
+import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import fastify from 'fastify';
 import WebSocket from 'ws';
@@ -27,7 +28,33 @@ for (const k of [
 Object.assign(process.env, {
   DEMO_PASSWORD: PASSWORD,
   OPENAI_REALTIME_URL: 'ws://127.0.0.1:5097/v1/realtime',
+  OPENAI_SPEECH_URL: 'http://127.0.0.1:5098/v1/audio/speech',
 });
+
+// Stand-in for OpenAI text-to-speech. Hindi fails the first time.
+const speechCalls: any[] = [];
+const speech = http
+  .createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+    });
+    req.on('end', () => {
+      const b = JSON.parse(body);
+      speechCalls.push({ ...b, auth: req.headers.authorization });
+      if (
+        b.input.includes('नमस्ते') &&
+        speechCalls.filter((c) => c.input === b.input).length === 1
+      ) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'Voice not available' } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+      res.end(Buffer.from(`PCM:${b.voice}`));
+    });
+  })
+  .listen(5098);
 
 const openai = startMockOpenAI(5097);
 const { default: server } = await import('@/server');
@@ -40,6 +67,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await server.close();
   openai.close();
+  speech.close();
 });
 
 type DemoSocket = {
@@ -416,6 +444,83 @@ describe('listening link', () => {
     const page = await fetch(`${base}/listen`);
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('Listen to the live translation');
+  });
+});
+
+describe('sample voices', () => {
+  const sample = (body: object, ip = '10.7.0.1') =>
+    fetch(`${base}/demo/sample`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+      body: JSON.stringify(body),
+    });
+
+  it('needs the password', async () => {
+    const res = await sample(
+      { password: 'wrong-password', lang: 'spanish', who: 'caller' },
+      '10.7.0.9',
+    );
+    expect(res.status).toBe(401);
+    expect(speechCalls).toHaveLength(0);
+  });
+
+  it('makes each voice once with OpenAI text-to-speech and reuses it', async () => {
+    const caller = await sample({
+      password: PASSWORD,
+      lang: 'spanish',
+      who: 'caller',
+    });
+    expect(caller.status).toBe(200);
+    expect(Buffer.from(await caller.arrayBuffer()).toString()).toBe(
+      'PCM:coral',
+    );
+    const again = await sample({
+      password: PASSWORD,
+      lang: 'spanish',
+      who: 'caller',
+    });
+    expect(Buffer.from(await again.arrayBuffer()).toString()).toBe('PCM:coral');
+    const reply = await sample({
+      password: PASSWORD,
+      lang: 'spanish',
+      who: 'agent',
+    });
+    expect(Buffer.from(await reply.arrayBuffer()).toString()).toBe('PCM:ash');
+
+    expect(speechCalls).toHaveLength(2);
+    expect(speechCalls[0]).toMatchObject({
+      model: 'gpt-4o-mini-tts',
+      voice: 'coral',
+      response_format: 'pcm',
+      auth: 'Bearer sk-test',
+    });
+    expect(speechCalls[0].input).toMatch(/^Hola/);
+    expect(speechCalls[1].input).toMatch(/^Hi, thanks for calling/);
+  });
+
+  it("passes on OpenAI's error and tries again next time", async () => {
+    const failed = await sample({
+      password: PASSWORD,
+      lang: 'hindi',
+      who: 'caller',
+    });
+    expect(failed.status).toBe(502);
+    expect(((await failed.json()) as { error: string }).error).toMatch(
+      /HTTP 400.*Voice not available/,
+    );
+    const retried = await sample({
+      password: PASSWORD,
+      lang: 'hindi',
+      who: 'caller',
+    });
+    expect(retried.status).toBe(200);
+
+    const bad = await sample({
+      password: PASSWORD,
+      lang: 'klingon',
+      who: 'caller',
+    });
+    expect(bad.status).toBe(400);
   });
 });
 

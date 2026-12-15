@@ -32,6 +32,13 @@
   #talkAgent { border-color:var(--brand); color:var(--brand); }
   #talkCaller.on { background:var(--caller); color:#fff; }
   #talkAgent.on { background:var(--brand); color:#fff; }
+  .direction { text-align:center; font-size:1.7rem; font-weight:800; letter-spacing:.02em; padding:16px 12px; border-radius:14px; background:var(--bg); color:var(--muted); margin-bottom:16px; transition:background .2s, color .2s; }
+  .direction small { display:block; font-size:.9rem; font-weight:500; letter-spacing:0; }
+  .direction.caller { background:var(--caller); color:#fff; }
+  .direction.agent { background:var(--brand); color:#fff; }
+  .sample { font-weight:600; }
+  #sampleCaller { background:#f3edff; border-color:var(--caller); color:var(--caller); }
+  #sampleAgent { background:#eaf1ff; border-color:var(--brand); color:var(--brand); }
   .try { font-size:.88rem; background:var(--bg); border-radius:10px; padding:8px 10px; }
   .try q { display:block; color:var(--ink); quotes:none; }
   .try small { color:var(--muted); }
@@ -76,15 +83,18 @@
       <p id="status"><span class="dot"></span><span id="statusText">Connecting…</span></p>
       <button id="stop">End demo</button>
     </div>
+    <div id="direction" class="direction" aria-live="polite">Ready</div>
     <div class="sides">
       <div class="side">
         <h2>The caller</h2>
+        <button id="sampleCaller" class="sample" disabled>▶ Play a sample <span class="langName">Spanish</span> caller</button>
         <button id="talkCaller" class="talk" disabled>Hold to speak <span class="langName">Spanish</span></button>
         <p>You'll hear it in English.</p>
         <div class="try" id="tryCaller"></div>
       </div>
       <div class="side">
         <h2>You</h2>
+        <button id="sampleAgent" class="sample" disabled>▶ Play a sample English reply</button>
         <button id="talkAgent" class="talk" disabled>Hold to speak English</button>
         <p>The caller hears it in <span class="langName">Spanish</span>.</p>
         <div class="try"><small>Try saying:</small><q>Hi, thanks for calling. How can I help you today?</q></div>
@@ -176,6 +186,9 @@ function setListeners(n) {
 let ctx, micStream, worklet, sockets = {}, active = null, ended = true;
 let mode = 'live';           // 'live': translation plays while you talk; 'turns': after you pause
 let latched = null, pressedAt = 0, unlatching = false;
+let sample = null;           // a sample voice playing: { role, frames, src }
+const sampleAudio = {};      // fetched sample voices, by "role-lang"
+let bannerHold = null, bannerTimer = null;
 const frame = [];            // µ-law bytes waiting to fill a 20 ms frame
 let inBuf = new Float32Array(0), readPos = 0;
 const play = { caller: { next: 0, nodes: [] }, agent: { next: 0, nodes: [] } };
@@ -211,8 +224,15 @@ function onMic(samples) {
     frame.push(linearToUlaw((sum / (b - a)) * 32767));
     readPos += ratio;
     if (frame.length === FRAME) {
-      const voice = frame.splice(0, FRAME);
-      for (const role of ['caller', 'agent']) sendFrame(role, role === active ? voice : SILENCE);
+      let voice = frame.splice(0, FRAME);
+      let to = active;
+      if (sample) {
+        // A sample plays instead of the microphone, in step with it.
+        to = sample.role;
+        voice = sample.frames.length ? sample.frames.shift() : SILENCE;
+        if (!sample.frames.length) finishSample();
+      }
+      for (const role of ['caller', 'agent']) sendFrame(role, role === to ? voice : SILENCE);
     }
   }
   const drop = Math.floor(readPos);
@@ -236,6 +256,100 @@ function stopPlayback() {
   for (const q of Object.values(play)) { q.nodes.forEach((n) => { try { n.stop(); } catch {} }); q.nodes = []; q.next = 0; }
 }
 
+// ---- the big banner: which language goes in and which comes out ----------
+function updateBanner() {
+  const el = $('direction');
+  const side = active || bannerHold;
+  const lang = SAMPLES[$('lang').value].name.toUpperCase();
+  el.className = `direction ${side || ''}`;
+  if (side === 'caller') el.innerHTML = `${lang} IN &rarr; ENGLISH OUT<small>The caller speaks ${SAMPLES[$('lang').value].name}. You hear English.</small>`;
+  else if (side === 'agent') el.innerHTML = `ENGLISH IN &rarr; ${lang} OUT<small>You speak English. The caller hears ${SAMPLES[$('lang').value].name}.</small>`;
+  else el.innerHTML = 'Ready<small>Play a sample, or press a button and talk.</small>';
+}
+// Keep the banner up a few seconds after talking stops: the translation is still finishing.
+function holdBanner(role) {
+  bannerHold = role;
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => { bannerHold = null; updateBanner(); }, 3500);
+  updateBanner();
+}
+
+// ---- sample voices: a recorded caller (or reply) instead of the microphone --
+const sampleBtn = (role) => $(role === 'caller' ? 'sampleCaller' : 'sampleAgent');
+function sampleLabel(role) {
+  sampleBtn(role).textContent = role === 'caller'
+    ? `▶ Play a sample ${SAMPLES[$('lang').value].name} caller`
+    : '▶ Play a sample English reply';
+}
+async function loadSample(role) {
+  const key = `${role}-${$('lang').value}`;
+  if (!sampleAudio[key]) {
+    sampleAudio[key] = fetch('/demo/sample', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: $('password').value, lang: $('lang').value, who: role }),
+    }).then(async (res) => {
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      return res.arrayBuffer();
+    });
+    sampleAudio[key].catch(() => { delete sampleAudio[key]; });
+  }
+  return sampleAudio[key];
+}
+async function playSample(role) {
+  if (ended) return;
+  if (sample) { if (sample.role === role) stopSample(); return; }
+  if (active) return;
+  const btn = sampleBtn(role);
+  btn.disabled = true; btn.textContent = 'Loading the voice…';
+  let bytes;
+  try {
+    bytes = await loadSample(role);
+  } catch (e) {
+    showError(`Couldn't play the sample: ${e.message}`);
+    btn.disabled = false; sampleLabel(role);
+    return;
+  }
+  btn.disabled = false;
+  if (ended || active || sample) { sampleLabel(role); return; }
+  const pcm = new Int16Array(bytes, 0, Math.floor(bytes.byteLength / 2));
+  // 24 kHz -> 8 kHz µ-law frames for the translator (average of 3 = gentle low-pass).
+  const frames = [];
+  let cur = [];
+  for (let i = 0; i + 2 < pcm.length; i += 3) {
+    cur.push(linearToUlaw((pcm[i] + pcm[i + 1] + pcm[i + 2]) / 3));
+    if (cur.length === FRAME) { frames.push(cur); cur = []; }
+  }
+  // Also play it out loud (a little quieter), so everyone hears the original.
+  const f = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i += 1) f[i] = pcm[i] / 32768;
+  const buf = ctx.createBuffer(1, f.length, 24000);
+  buf.copyToChannel(f, 0);
+  const src = ctx.createBufferSource();
+  const gain = ctx.createGain(); gain.gain.value = 0.6;
+  src.buffer = buf; src.connect(gain).connect(ctx.destination);
+  if (mode === 'turns') stopPlayback();
+  sample = { role, frames, src };
+  active = role;
+  src.start();
+  setButton(role, true);
+  btn.textContent = '■ Stop the sample';
+  updateBanner();
+}
+function finishSample() {
+  if (!sample) return;
+  const { role } = sample;
+  sample = null;
+  if (active === role) { active = null; setButton(role, false); }
+  sampleLabel(role);
+  holdBanner(role);
+}
+function stopSample() {
+  if (!sample) return;
+  try { sample.src.stop(); } catch {}
+  finishSample();
+}
+
 // ---- talk buttons: hold to talk, or tap to lock on -----------------------
 const btnFor = (role) => $(role === 'caller' ? 'talkCaller' : 'talkAgent');
 const LABELS = { caller: () => `Hold to speak ${SAMPLES[$('lang').value].name}`, agent: () => 'Hold to speak English' };
@@ -245,7 +359,7 @@ function setButton(role, on, locked = false) {
   btn.textContent = locked ? 'Talking… tap to stop' : LABELS[role]();
 }
 function press(role) {
-  if (ended) return;
+  if (ended || sample) return;
   if (latched === role) { unlatching = true; return; } // second tap: stop on release
   if (active) return;
   // In turns mode, talking cuts off the last translation, like a real call.
@@ -253,8 +367,10 @@ function press(role) {
   if (mode === 'turns') stopPlayback();
   active = role; pressedAt = performance.now();
   setButton(role, true);
+  clearTimeout(bannerTimer); bannerHold = null; updateBanner();
 }
 function release(role) {
+  if (sample) return;
   if (unlatching && latched === role) { unlatching = false; latched = null; stop(role); return; }
   if (active !== role || latched === role) return;
   if (performance.now() - pressedAt < LATCH_TAP_MS) { latched = role; setButton(role, true, true); return; }
@@ -264,6 +380,7 @@ function stop(role) {
   if (active !== role) return;
   active = null;
   setButton(role, false);
+  holdBanner(role);
 }
 function wireTalk(id, role) {
   const btn = $(id);
@@ -275,6 +392,8 @@ function wireTalk(id, role) {
 }
 wireTalk('talkCaller', 'caller');
 wireTalk('talkAgent', 'agent');
+$('sampleCaller').addEventListener('click', () => playSample('caller'));
+$('sampleAgent').addEventListener('click', () => playSample('agent'));
 
 // ---- transcript -----------------------------------------------------------
 // side "caller": heard = what the caller said, said = English translation.
@@ -396,6 +515,12 @@ async function start() {
   }
   $('talkCaller').disabled = false;
   $('talkAgent').disabled = false;
+  for (const role of ['caller', 'agent']) {
+    sampleLabel(role);
+    sampleBtn(role).disabled = false;
+    loadSample(role).catch(() => {}); // fetch ahead, so the first click plays at once
+  }
+  updateBanner();
   $('modeNote').textContent = mode === 'live'
     ? 'Live mode: the translation starts a few words behind you, while you keep talking.'
     : 'Turn mode: the translation starts when you pause or let go.';
@@ -415,7 +540,11 @@ function end() {
   $('talkCaller').disabled = true;
   $('talkAgent').disabled = true;
   latched = null; unlatching = false;
+  if (sample) { try { sample.src.stop(); } catch {} sample = null; }
+  clearTimeout(bannerTimer); bannerHold = null;
+  for (const role of ['caller', 'agent']) { sampleBtn(role).disabled = true; sampleLabel(role); }
   setButton('caller', false); setButton('agent', false);
+  updateBanner();
   setStatus('Demo ended');
   setListeners(0);
   $('setup').style.display = 'block';

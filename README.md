@@ -46,6 +46,12 @@ person. So the server bridges them with the same `AudioInterceptor` as a real ca
 password is checked on each websocket (5 wrong tries locks the IP out for 15 minutes).
 At most 2 demos run at once, and each ends after 15 minutes.
 
+**Sample voices and the banner.** "Play a sample caller" and "Play a sample English reply"
+feed a recorded voice (made once per server run with OpenAI text-to-speech,
+`OPENAI_TTS_MODEL`, default `gpt-4o-mini-tts`) into the translator in place of the
+microphone, and play it out loud. A big banner shows the direction ("SPANISH IN → ENGLISH
+OUT"). Handy when nobody at the demo speaks the caller's language.
+
 **Listening link.** The demo page shows a link (`/listen#<code>`) that lets other people
 hear the translation live in their own browser, with the transcript, without the password
 and without being able to talk. They pick English or the caller's language, and can add

@@ -40,6 +40,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `src/services/PendingCalls.ts`: CallSids a signed webhook just connected (gate for `/intercept`).
 - `src/routes/web.ts`: pages, Voice SDK file, access tokens, rate limits.
 - `src/routes/demo.ts` + `public/demo.html`: browser-only demo at `/demo` (no Twilio). The page sends 8 kHz µ-law over two Media-Stream-style websockets, so it reuses `AudioInterceptor`. Needs only `OPENAI_API_KEY` + `DEMO_PASSWORD`; without Twilio settings, only the demo routes are registered (`routes/index.ts`).
+- `POST /demo/sample` (password-checked): sample caller / English reply voices for the demo page, made with OpenAI text-to-speech (`OPENAI_TTS_MODEL`, `OPENAI_SPEECH_URL`) and cached in memory. The page feeds them to the translator in place of the mic and shows a direction banner.
 - `public/listen.html` + `/demo/listen` websocket: listen-only link (`/listen#<code>`) for the demo. The presenter page sends a random code with each demo; listeners with that code get the translated audio (and optionally the original), transcripts, and live/idle status. No password, no talking; at most 25 listeners.
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).

@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
+import {
+  FastifyPluginAsyncTypebox,
+  Type,
+} from '@fastify/type-provider-typebox';
 import { FastifyBaseLogger } from 'fastify';
 import type { WebSocket } from 'ws';
 
@@ -34,6 +37,27 @@ const MAX_LISTENERS = 25;
 const MAX_LISTEN_MS = 3 * 60 * 60 * 1000;
 /** Skip audio for a listener whose connection has this much backed up. */
 const MAX_BUFFERED_BYTES = 512 * 1024;
+
+/**
+ * What the "Play a sample" buttons say: a made-up caller in each language,
+ * and an English reply. Spoken by OpenAI text-to-speech, fed into the
+ * translator like a microphone. Saves the presenter finding a Spanish speaker.
+ */
+const SAMPLE_LINES: Record<string, string> = {
+  spanish:
+    'Hola, buenos días. Me llamo María González. Les llamo porque tengo una cita el jueves a las diez de la mañana, ' +
+    'pero mi hijo está enfermo y no voy a poder llegar. ¿Sería posible cambiarla para la próxima semana, ' +
+    'de preferencia el martes o el miércoles por la tarde? También tengo una pregunta sobre mi última factura: ' +
+    'me cobraron dos veces el mismo servicio y quisiera que alguien lo revise. Muchas gracias por su ayuda.',
+  hindi:
+    'नमस्ते, मेरा नाम प्रिया शर्मा है। गुरुवार सुबह दस बजे मेरी अपॉइंटमेंट है, लेकिन मेरा बेटा बीमार है, ' +
+    'इसलिए मैं नहीं आ पाऊंगी। क्या आप इसे अगले हफ्ते मंगलवार या बुधवार दोपहर में कर सकते हैं? ' +
+    'और मेरे पिछले बिल में एक ही सेवा के लिए दो बार पैसे लिए गए हैं, कृपया उसे देख लीजिए। धन्यवाद।',
+  english:
+    "Hi, thanks for calling, and I'm sorry to hear your son is sick. I can move your appointment to next Tuesday " +
+    "at two in the afternoon. I'll also ask our billing team to look at the double charge, and someone will " +
+    'call you back tomorrow. Is there anything else I can help you with?',
+};
 
 type Side = 'caller' | 'agent';
 type Listener = {
@@ -101,6 +125,86 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       .header('Cache-Control', 'no-cache')
       .header('Referrer-Policy', 'no-referrer')
       .send(await readFile(file));
+
+  // Sample voices, made once per server run and kept in memory.
+  const samples = new Map<string, Promise<Buffer>>();
+  const speak = async (text: string, voice: string): Promise<Buffer> => {
+    const { OPENAI_TTS_MODEL: model } = server.config;
+    const res = await fetch(server.config.OPENAI_SPEECH_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${server.config.OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        voice,
+        input: text,
+        response_format: 'pcm', // 24 kHz, 16-bit, mono
+        ...(model.startsWith('tts-')
+          ? {}
+          : {
+              instructions: 'Speak naturally, like a person on a phone call.',
+            }),
+      }),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const body = (await res.json()) as { error?: { message?: string } };
+        detail = body?.error?.message ?? '';
+      } catch {
+        // not JSON
+      }
+      throw new Error(
+        `OpenAI could not make the sample voice (HTTP ${res.status})${detail ? `: ${detail}` : ''}`,
+      );
+    }
+    return Buffer.from(await res.arrayBuffer());
+  };
+
+  server.post(
+    '/demo/sample',
+    {
+      schema: {
+        body: Type.Object({
+          password: Type.String({ maxLength: 200 }),
+          lang: Type.String({ maxLength: 20 }),
+          who: Type.Union([Type.Literal('caller'), Type.Literal('agent')]),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const { ip } = req;
+      if (failLimiter.blocked(ip)) {
+        return reply
+          .code(429)
+          .send({ error: 'Too many wrong passwords. Wait 15 minutes.' });
+      }
+      if (!passwordMatches(req.body.password, password)) {
+        failLimiter.hit(ip);
+        return reply.code(401).send({ error: 'Wrong demo password.' });
+      }
+      const key = req.body.who === 'agent' ? 'english' : req.body.lang;
+      const text = SAMPLE_LINES[key];
+      if (!text || !byKey(req.body.lang)) {
+        return reply.code(400).send({ error: 'Pick Spanish or Hindi.' });
+      }
+      if (!samples.has(key)) {
+        const made = speak(text, key === 'english' ? 'ash' : 'coral');
+        made.catch(() => samples.delete(key));
+        samples.set(key, made);
+      }
+      let audio: Buffer;
+      try {
+        audio = await samples.get(key)!;
+      } catch (err) {
+        req.log.error({ err }, 'Demo sample voice failed');
+        return reply.code(502).send({ error: (err as Error).message });
+      }
+      return reply.type('application/octet-stream').send(audio);
+    },
+  );
 
   server.get('/demo', sendPage(PAGE));
   server.get('/listen', sendPage(LISTEN_PAGE));
