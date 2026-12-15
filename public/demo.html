@@ -52,6 +52,17 @@
   .msg .orig { font-weight:600; }
   .msg .tr { color:var(--muted); }
   .msg .tr::before { content:"→ "; }
+  #voiceToggle { white-space:nowrap; padding:8px 14px; font-weight:600; }
+  #voiceToggle[aria-pressed="false"] { background:#fff3e0; border-color:#f5a524; color:#8a5300; }
+  body.textOnly .msg { max-width:92%; }
+  .caption { display:none; border-radius:14px; padding:14px 18px; margin-bottom:16px; background:#fff; border:3px solid var(--line); }
+  body.textOnly .caption { display:block; }
+  .caption.caller { border-color:var(--caller); }
+  .caption.agent { border-color:var(--brand); }
+  .caption small { display:block; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; font-size:.8rem; }
+  #captionText { font-size:1.9rem; font-weight:700; line-height:1.3; min-height:2.6em; }
+  body.textOnly .msg .orig { font-weight:500; color:var(--muted); }
+  body.textOnly .msg .tr { color:var(--ink); font-size:1.45rem; font-weight:700; line-height:1.35; }
   .share { margin-top:18px; border:1px dashed var(--line); border-radius:14px; padding:14px; }
   .share h2 { font-size:1rem; margin:0 0 4px; }
   .share p { margin:0 0 10px; color:var(--muted); font-size:.9rem; }
@@ -87,7 +98,8 @@
       <button id="stop">End demo</button>
     </div>
     <div id="direction" class="direction" aria-live="polite">Ready</div>
-    <div class="loud"><label for="loudness">Translated voice loudness <span id="loudVal">300%</span></label><input id="loudness" type="range" min="1" max="5" step="0.25" value="3"></div>
+    <div class="loud"><button id="voiceToggle" aria-pressed="true" title="Shortcut: M">🔊 Translated voice: On</button><label for="loudness">Translated voice loudness <span id="loudVal">300%</span></label><input id="loudness" type="range" min="1" max="5" step="0.25" value="3"></div>
+    <div id="caption" class="caption"><small id="captionLabel">Translated text appears here</small><div id="captionText"></div></div>
     <div class="sides">
       <div class="side">
         <h2>The caller</h2>
@@ -248,7 +260,7 @@ function playUlaw(role, bytes) {
   const ch = buf.getChannelData(0);
   for (let i = 0; i < bytes.length; i += 1) ch[i] = ulawToLinear(bytes[i]) / 32768;
   const src = ctx.createBufferSource();
-  src.buffer = buf; src.connect(out);
+  src.buffer = buf; src.connect(voiceOut);
   const q = play[role];
   q.next = Math.max(q.next, ctx.currentTime + 0.05);
   src.start(q.next);
@@ -405,6 +417,15 @@ $('sampleAgent').addEventListener('click', () => playSample('agent'));
 const open = { caller: null, agent: null };
 const PAUSE_NEW_LINE_MS = 2500; // live mode: start a new line after a pause
 let lastSide = null;
+// Text-only mode: the newest translated words, big, right under the banner.
+function showCaption(side, bubble) {
+  const lang = document.querySelector('.langName').textContent;
+  $('caption').className = `caption ${side}`;
+  $('captionLabel').textContent = side === 'caller' ? `English (from ${lang})` : `${lang} (from English)`;
+  let t = bubble.querySelector('.tr').textContent.trim();
+  if (t.length > 160) t = `… ${t.slice(t.indexOf(' ', t.length - 160) + 1)}`;
+  $('captionText').textContent = t;
+}
 function addTranscript({ side, kind, text, partial }) {
   if (partial) {
     let bubble = open[side];
@@ -419,6 +440,7 @@ function addTranscript({ side, kind, text, partial }) {
     bubble.lastAt = now;
     lastSide = side;
     bubble.querySelector(kind === 'heard' ? '.orig' : '.tr').textContent += text;
+    if (kind !== 'heard') showCaption(side, bubble);
     $('log').scrollTop = $('log').scrollHeight;
     return;
   }
@@ -431,6 +453,7 @@ function addTranscript({ side, kind, text, partial }) {
     open[side] = bubble;
   }
   bubble.querySelector(kind === 'heard' ? '.orig' : '.tr').textContent = text;
+  if (kind !== 'heard') showCaption(side, bubble);
   if (kind === 'heard') bubble.dataset.heard = '1'; else bubble.dataset.said = '1';
   if (bubble.dataset.heard && bubble.dataset.said) open[side] = null;
   $('log').scrollTop = $('log').scrollHeight;
@@ -488,6 +511,7 @@ async function start() {
 
   ctx = new AudioContext();
   out = makeOut();
+  voiceOut = ctx.createGain(); voiceOut.gain.value = voiceOn ? 1 : 0; voiceOut.connect(out);
   const code = `class Tap extends AudioWorkletProcessor { process(inputs) { const ch = inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; } } registerProcessor('tap', Tap);`;
   await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
   const source = ctx.createMediaStreamSource(micStream);
@@ -547,6 +571,7 @@ function end() {
   latched = null; unlatching = false;
   if (sample) { try { sample.src.stop(); } catch {} sample = null; }
   clearTimeout(bannerTimer); bannerHold = null;
+  $('caption').className = 'caption'; $('captionLabel').textContent = 'Translated text appears here'; $('captionText').textContent = '';
   for (const role of ['caller', 'agent']) { sampleBtn(role).disabled = true; sampleLabel(role); }
   setButton('caller', false); setButton('agent', false);
   updateBanner();
@@ -580,6 +605,22 @@ $('loudness').addEventListener('input', (e) => {
   showLoudness();
 });
 showLoudness();
+
+// ---- text-only mode: mute the translated voice, keep the text ----------------
+// The original voice (and samples) still play, so people hear the Spanish and
+// watch the English text arrive. Switch any time, even mid-sentence.
+let voiceOut = null, voiceOn = true;
+function setVoice(on) {
+  voiceOn = on;
+  if (voiceOut) voiceOut.gain.value = on ? 1 : 0;
+  $('voiceToggle').setAttribute('aria-pressed', String(on));
+  $('voiceToggle').textContent = on ? '🔊 Translated voice: On' : '🔇 Text only';
+  document.body.classList.toggle('textOnly', !on);
+}
+$('voiceToggle').addEventListener('click', () => setVoice(!voiceOn));
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) setVoice(!voiceOn);
+});
 
 $('start').addEventListener('click', start);
 $('stop').addEventListener('click', end);

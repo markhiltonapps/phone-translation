@@ -57,6 +57,11 @@ OUT"). Handy when nobody at the demo speaks the caller's language.
 don't distort. Screen sharing in Teams or Zoom plays shared audio much quieter than your
 own speakers do.
 
+**Text only.** The **Translated voice** button (shortcut: M) mutes the translated voice and
+shows the translation as big live text under the banner instead. The original voice still
+plays, so people hear the Spanish and watch the English appear. Switch any time, even
+mid-sentence.
+
 **Listening link.** The demo page shows a link (`/listen#<code>`) that lets other people
 hear the translation live in their own browser, with the transcript, without the password
 and without being able to talk. They pick English or the caller's language, and can add

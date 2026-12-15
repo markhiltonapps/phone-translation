@@ -98,6 +98,8 @@ key** (Part 1 below).
    **▶ Play a sample English reply** does the reverse.
    Showing it on a Teams or Zoom call? Share the browser tab with sound turned on. If the
    other side has trouble hearing, raise **Translated voice loudness** under the banner.
+   To let them hear the Spanish and read the English instead, click **🔊 Translated voice**
+   (or press M). It switches to **Text only** and shows the English in big letters.
 9. Hold **Hold to speak English** and answer. You hear the Spanish (or Hindi) the
    caller would hear.
 
