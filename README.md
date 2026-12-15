@@ -136,6 +136,23 @@ Browser audio travels to Twilio as Opus (wideband). The translation leg is still
 > audio feed), `<Dial><Client>`, and outbound calls with your own TwiML. Upgrade first.
 > For every key, step by step, see **[docs/SETUP.md](docs/SETUP.md)**.
 
+### Contact center (RingCX)
+
+When the business already runs a contact center, its own phone menu does the routing:
+
+1. The contact center's menu offers "Para español, oprima 2" and transfers that caller to a
+   Twilio number set aside for Spanish (in RingCX: a Route node, type PSTN, Caller ID ANI).
+2. This app knows the language from the number dialed (`NUMBER_LANGUAGES`), so it skips its
+   own menu, and calls `FORWARD_TO`: a contact center number that leads to a queue, such as
+   "Spanish – translated".
+3. With `FORWARD_TO_CONTACT_CENTER=true` it connects as soon as the contact center answers.
+   The caller waits in that queue (hearing its announcements, translated), and the agent
+   takes the call in their usual agent screen. Agents see the Spanish line's number as the
+   caller ID.
+
+Raise `MAX_CONCURRENT_CALLS` to the number of translated calls you expect at once.
+See [docs/SETUP.md](docs/SETUP.md#part-8-ringcx-contact-center) for the RingCX admin steps.
+
 ## Translation engines: live (default) and turns
 
 | | `live` (default) | `turns` |
@@ -173,6 +190,8 @@ Live mode isn't available on OpenAI's free usage tier.
 | `FORWARD_TO` | (required for calls) | Your cell (E.164) or `client:owner` to answer on `/agent`. `FORWARD_TO_NUMBER` is also accepted |
 | `FORWARD_RING_TIMEOUT` | `25` | Seconds before the caller hears the "unavailable" message. Keep it below your voicemail pickup time |
 | `MAX_CONCURRENT_CALLS` | `1` | Extra callers hear "unavailable" in their language instead of ringing you mid-call |
+| `NUMBER_LANGUAGES` | (none) | Contact centers: `+1555…=spanish,+1555…=hindi`. A call to one of these numbers skips our menu, and the callback to `FORWARD_TO` shows that number |
+| `FORWARD_TO_CONTACT_CENTER` | `false` | `true` when `FORWARD_TO` is a contact center queue (e.g. RingCX): connect as soon as it answers, with no "press 1" |
 | `TWILIO_API_KEY_SID` / `_SECRET` | (none) | Browser calling: API key for access tokens |
 | `TWILIO_TWIML_APP_SID` | (none) | Browser calling: TwiML App pointing at `/incoming-call` |
 | `AGENT_PASSWORD` | (none) | Password for `/agent`; required with `FORWARD_TO=client:…`. Five wrong tries lock that IP out for 15 minutes |

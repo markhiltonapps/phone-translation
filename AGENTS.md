@@ -9,9 +9,10 @@ Realtime sessions translate live in both directions. Flex, TaskRouter and Studio
 
 1. Phone: caller dials `TWILIO_NUMBER` -> `POST /incoming-call` plays the menu (1 Spanish, 2 Hindi); `POST /language-selected` takes the key.
    Browser: the `/` page gets a token from `POST /token/caller` and calls the TwiML App with `lang=...` -> `POST /incoming-call` skips the menu.
+   Contact center (RingCX): its menu transfers each language to its own Twilio number; `NUMBER_LANGUAGES` maps `To` -> language and skips our menu. The call to `FORWARD_TO` shows that number (`callerIdFor`).
 2. The caller is told to wait, added to `PendingCalls`, and `<Connect><Stream>` to `wss://PUBLIC_HOST/intercept`.
 3. `/intercept` (caller stream) accepts only a CallSid waiting in `PendingCalls`, opens two OpenAI sessions, and dials `FORWARD_TO` via REST.
-4. `POST /agent-answer`: on a phone, whispers "Hindi speaking caller from ... Press 1" (no keypress, e.g. voicemail -> hang up). On `/agent` (client:), clicking Accept already screened the call, so it bridges at once.
+4. `POST /agent-answer`: with `FORWARD_TO_CONTACT_CENTER=true` (FORWARD_TO is a queue that answers at once), bridges immediately with no whisper. On a phone, whispers "Hindi speaking caller from ... Press 1" (no keypress, e.g. voicemail -> hang up). On `/agent` (client:), clicking Accept already screened the call, so it bridges at once.
 5. `POST /agent-accepted` (pressed 1) -> `<Connect><Stream>` for your leg -> `/intercept` bridges and translation starts. Browser callers get a `bridged` User Defined Message.
 6. `POST /agent-status` (cell leg ended): if it never bridged, the caller hears "nobody available" in their language.
 7. Either side hanging up closes both legs. If the caller hangs up while the cell is ringing, the cell call is cancelled.
@@ -47,7 +48,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `public/listen.html` + `/demo/listen` websocket: listen-only link (`/listen#<code>`) for the demo. The presenter page sends a random code with each demo; listeners with that code get the translated audio (and optionally the original), transcripts, and live/idle status. No password, no talking; at most 25 listeners.
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).
-- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `demo.test.ts` (demo-only mode), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
+- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `contact-center.test.ts` (RingCX-style routing), `demo.test.ts` (demo-only mode), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
 
 ## Agent boundaries
 

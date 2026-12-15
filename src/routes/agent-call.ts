@@ -41,9 +41,9 @@ const agentCall: FastifyPluginAsync = async (server) => {
   };
 
   /** Accept and bridge: TwiML that streams your leg into /intercept. */
-  const bridge = (r: VoiceResponse, i: AudioInterceptor, intro: string) => {
+  const bridge = (r: VoiceResponse, i: AudioInterceptor, intro?: string) => {
     i.accepted = true;
-    r.say(EN, intro);
+    if (intro) r.say(EN, intro);
     const stream = r.connect().stream({
       name: 'agent',
       url: `wss://${config.PUBLIC_HOST}/intercept`,
@@ -52,6 +52,7 @@ const agentCall: FastifyPluginAsync = async (server) => {
     stream.parameter({ name: 'callerCallSid', value: i.callerCallSid });
   };
   const answeringInBrowser = config.FORWARD_TO.startsWith('client:');
+  const contactCenter = config.FORWARD_TO_CONTACT_CENTER === 'true';
 
   // You answered: announce the caller and ask for a keypress. Requiring a
   // keypress stops your voicemail from "accepting" the call.
@@ -66,6 +67,11 @@ const agentCall: FastifyPluginAsync = async (server) => {
       if (!interceptor) {
         r.say(EN, 'The caller has already hung up.');
         r.hangup();
+      } else if (contactCenter) {
+        // A contact center answers at once and queues the call; its queue
+        // picks the agent (and can whisper "translated call" to them).
+        // Connect now, so the caller hears the queue, translated.
+        bridge(r, interceptor);
       } else if (answeringInBrowser) {
         // Clicking Accept on the /agent page was the screen; no voicemail here.
         bridge(

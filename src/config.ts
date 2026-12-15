@@ -3,6 +3,7 @@ import { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
 import { Static, Type } from '@fastify/type-provider-typebox';
 
+import { CallerLanguage, byKey } from './languages';
 import loadEnvFile from './loadEnv';
 
 export enum NodeEnv {
@@ -26,6 +27,10 @@ if (process.env.NODE_ENV !== 'test') {
 // Accept the old ngrok-specific name so existing .env files keep working.
 if (!process.env.PUBLIC_HOST && process.env.NGROK_DOMAIN) {
   process.env.PUBLIC_HOST = process.env.NGROK_DOMAIN;
+}
+// Hosts like Railway and Render say which port to listen on in PORT.
+if (!process.env.API_PORT && process.env.PORT) {
+  process.env.API_PORT = process.env.PORT;
 }
 // FORWARD_TO_NUMBER was the original name of FORWARD_TO.
 if (!process.env.FORWARD_TO && process.env.FORWARD_TO_NUMBER) {
@@ -51,6 +56,22 @@ const ConfigSchema = Type.Strict(
     // Where calls ring: your cell (E.164, e.g. +15551234567) or your browser
     // (client:<name>, answered on the /agent page).
     FORWARD_TO: Type.Optional(Type.String({ pattern: `${E164}|${CLIENT}` })),
+    // Contact centers (e.g. RingCX): their own phone menu asks the language and
+    // transfers each language to its own Twilio number, so ours is skipped.
+    // "+15551110001=spanish,+15551110002=hindi". Calls to FORWARD_TO also show
+    // the language's number, so agents can tell which line it is.
+    NUMBER_LANGUAGES: Type.Optional(
+      Type.String({
+        pattern: '^\\+[1-9]\\d{6,14}=[a-z]+(,\\+[1-9]\\d{6,14}=[a-z]+)*$',
+      }),
+    ),
+    // true when FORWARD_TO is a contact center queue (e.g. a RingCX number):
+    // it answers at once and queues the call, so connect right away, with no
+    // "press 1" (the queue picks the agent and handles nobody-available).
+    FORWARD_TO_CONTACT_CENTER: Type.Union(
+      [Type.Literal('true'), Type.Literal('false')],
+      { default: 'false' },
+    ),
     // Seconds to ring before telling the caller nobody is available.
     FORWARD_RING_TIMEOUT: Type.String({ default: '25' }),
     // Calls bridged (or being set up) at once. Extra callers hear "unavailable".
@@ -124,6 +145,31 @@ export type PhoneConfig = Config &
 export const phoneEnabled = (c: Config): c is PhoneConfig =>
   PHONE_KEYS.every((k) => !!c[k]);
 
+/** NUMBER_LANGUAGES as a map: Twilio number -> language. */
+export const numberLanguages = (c: Config) => {
+  const map = new Map<string, CallerLanguage>();
+  for (const pair of c.NUMBER_LANGUAGES?.split(',') ?? []) {
+    const [number, key] = pair.split('=');
+    const lang = byKey(key);
+    if (!lang) {
+      throw new Error(
+        `NUMBER_LANGUAGES: unknown language "${key}" for ${number}. ` +
+          'Use a key from src/languages.ts, like spanish or hindi.',
+      );
+    }
+    map.set(number, lang);
+  }
+  return map;
+};
+
+/** The number to show when calling FORWARD_TO about a caller in `lang`. */
+export const callerIdFor = (c: PhoneConfig, lang: CallerLanguage) => {
+  for (const [number, l] of numberLanguages(c)) {
+    if (l.key === lang.key) return number;
+  }
+  return c.TWILIO_NUMBER;
+};
+
 const configPlugin: FastifyPluginAsync = async (server) => {
   // Blank lines copied from .env.sample (KEY=) mean "not set".
   for (const key of Object.keys(ConfigSchema.properties)) {
@@ -183,6 +229,17 @@ const configPlugin: FastifyPluginAsync = async (server) => {
         `FORWARD_TO is ${config.FORWARD_TO}, which needs: ${missing.join(', ')}`,
       );
     }
+  }
+
+  numberLanguages(config); // throws on an unknown language name
+  if (
+    config.FORWARD_TO_CONTACT_CENTER === 'true' &&
+    config.FORWARD_TO?.startsWith('client:')
+  ) {
+    throw new Error(
+      'FORWARD_TO_CONTACT_CENTER=true needs FORWARD_TO to be a phone number ' +
+        '(the contact center queue), not client:...',
+    );
   }
 
   server.decorate('config', config);

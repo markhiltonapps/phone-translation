@@ -1,7 +1,7 @@
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { FastifyBaseLogger } from 'fastify';
 
-import { PhoneConfig } from '@/config';
+import { PhoneConfig, callerIdFor } from '@/config';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import PendingCalls from '@/services/PendingCalls';
 import StreamSocket, { StartBaseAudioMessage } from '@/services/StreamSocket';
@@ -63,7 +63,7 @@ const interceptWS: FastifyPluginAsyncTypebox = async (server) => {
         const q = `?callerCallSid=${encodeURIComponent(callSid)}`;
         const outbound = await twilio.calls.create({
           to: config.FORWARD_TO,
-          from: config.TWILIO_NUMBER,
+          from: callerIdFor(config, lang),
           url: publicUrl(config, `/agent-answer${q}`),
           method: 'POST',
           timeout: Number(config.FORWARD_RING_TIMEOUT) || 25,

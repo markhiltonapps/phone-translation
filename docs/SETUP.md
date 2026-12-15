@@ -370,6 +370,42 @@ For real visitors, host the app instead (see "Going live").
 
 ---
 
+## Part 8: RingCX (contact center)
+
+Use this when the business takes calls in RingCX. Their phone menu sends Spanish callers to
+this app, and this app calls back into a RingCX queue with the translation running.
+
+**In Twilio:** buy one extra number per language (Part 3), and point each number's
+"A call comes in" webhook at `https://<PUBLIC_HOST>/incoming-call` (Part 5).
+
+**In your settings** (the `.env` file, or the host's dashboard):
+
+```
+NUMBER_LANGUAGES=+1XXXXXXXXXX=spanish,+1XXXXXXXXXX=hindi
+FORWARD_TO=+1XXXXXXXXXX
+FORWARD_TO_CONTACT_CENTER=true
+MAX_CONCURRENT_CALLS=5
+```
+
+`FORWARD_TO` is a RingCX number that leads to the translated-calls queue (below).
+
+**In RingCX** (their admin: Admin Portal > Contact Center > Admin):
+
+1. Create an inbound voice queue, for example "Spanish – translated", and assign the agents
+   who should take translated calls. Optional: a whisper file so agents hear "Translated
+   Spanish call" before it connects.
+2. Give that queue a phone number. That number is your `FORWARD_TO`.
+3. In the workflow for their main number (Categorization > Workflows > Workflow Studio), add
+   a menu option such as "Para español, oprima 2". Connect it to a **Route** node: Type
+   **PSTN**, Destination your Spanish Twilio number, Caller ID **ANI** (so the app sees the
+   caller's real number).
+4. Test with one call before turning it on for everyone: call the main number, press the
+   Spanish option, and check that an agent in the queue gets an English translation.
+
+Things to check with their admin: their RingCX plan includes the extra minutes (each
+translated call is transferred out and called back in), and that recordings of the agent's
+side (all English) are enough for them.
+
 ## Going live
 
 Running on your laptop is fine for testing, but calls stop when the laptop sleeps. For
@@ -377,6 +413,7 @@ always-on use, deploy to a host such as Railway, Render, or Fly:
 - Build command: `npm run build`. Start command: `npm start`.
 - Set the same `.env` values as environment variables in the host's dashboard. Use
   `NODE_ENV=production`, and set `PUBLIC_HOST` to the host's domain.
+  Leave `API_PORT` out: the app listens on the port the host gives it (`PORT`).
 - Update the Twilio number's webhook (Part 5) and the TwiML App's Voice Request URL
   (Part 7b) to the new domain.
 

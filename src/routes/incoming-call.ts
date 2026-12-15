@@ -1,7 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import VoiceResponse from 'twilio/lib/twiml/VoiceResponse';
 
-import { PhoneConfig } from '@/config';
+import { PhoneConfig, numberLanguages } from '@/config';
 import { CallerLanguage, MENU_PROMPTS, byDigit, byKey } from '@/languages';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import PendingCalls from '@/services/PendingCalls';
@@ -28,6 +28,7 @@ const incomingCall: FastifyPluginAsync = async (server) => {
   const config = server.config as PhoneConfig;
   const preHandler = requireTwilioSignature(server);
   const maxCalls = Number(config.MAX_CONCURRENT_CALLS) || 1;
+  const languageLines = numberLanguages(config);
 
   /** TwiML that holds the caller on a Media Stream; /intercept rings you. */
   const connectCaller = (
@@ -73,6 +74,15 @@ const incomingCall: FastifyPluginAsync = async (server) => {
         req.log.info('Browser caller chose %s', webLang.name);
         return reply.send(
           connectCaller(webLang, req.body.CallSid, req.body.From ?? ''),
+        );
+      }
+
+      // A contact center's menu already asked: each language has its own number.
+      const lineLang = languageLines.get(req.body.To ?? '');
+      if (lineLang) {
+        req.log.info('Call to the %s line', lineLang.name);
+        return reply.send(
+          connectCaller(lineLang, req.body.CallSid, req.body.From ?? ''),
         );
       }
 
