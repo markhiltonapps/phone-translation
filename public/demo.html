@@ -50,7 +50,7 @@
 <body>
 <main>
   <h1>Live translation demo</h1>
-  <p class="sub">No phone line needed. This page plays both people: the caller and you. Hold a button, speak, let go, and hear the translation.</p>
+  <p class="sub">No phone line needed. This page plays both people: the caller and you. Hold a button (or tap it to lock it on) and speak.</p>
 
   <section id="setup">
     <label for="password">Demo password</label>
@@ -86,7 +86,7 @@
   </section>
 
   <p id="msg" role="alert"></p>
-  <footer>Uses your microphone. Headphones work best, so the speakers don't feed back into the mic. Hold the button (or focus it and hold Space) while you talk; translation starts when you let go.</footer>
+  <footer>Uses your microphone. Headphones work best, so the speakers don't feed back into the mic. Hold a button while you talk, or tap it once to keep it on and tap again to stop. Keyboard: focus a button and hold Space. <span id="modeNote"></span></footer>
 </main>
 
 <script>
@@ -127,11 +127,14 @@ const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b
 
 // ---- state ----------------------------------------------------------------
 let ctx, micStream, worklet, sockets = {}, active = null, ended = true;
+let mode = 'live';           // 'live': translation plays while you talk; 'turns': after you pause
+let latched = null, pressedAt = 0, unlatching = false;
 const frame = [];            // µ-law bytes waiting to fill a 20 ms frame
 let inBuf = new Float32Array(0), readPos = 0;
 const play = { caller: { next: 0, nodes: [] }, agent: { next: 0, nodes: [] } };
 const FRAME = 160;           // 20 ms at 8 kHz
-const TAIL_FRAMES = 40;      // 800 ms of silence after you let go ends the turn
+const SILENCE = new Uint8Array(FRAME).fill(0xff);
+const LATCH_TAP_MS = 350;    // a tap shorter than this locks the button on
 
 function setStatus(text, ready = false) {
   $('statusText').textContent = text;
@@ -146,8 +149,10 @@ function sendFrame(role, bytes) {
 }
 
 // Downsample whatever rate the mic runs at to 8 kHz (box filter), then µ-law.
+// Both sides get a steady 20 ms stream, like a phone line: your voice goes to
+// the side you're talking for, silence to the other.
 function onMic(samples) {
-  if (!active) return;
+  if (ended) return;
   const merged = new Float32Array(inBuf.length + samples.length);
   merged.set(inBuf); merged.set(samples, inBuf.length);
   inBuf = merged;
@@ -158,7 +163,10 @@ function onMic(samples) {
     for (let i = a; i < b; i += 1) sum += inBuf[i];
     frame.push(linearToUlaw((sum / (b - a)) * 32767));
     readPos += ratio;
-    if (frame.length === FRAME) sendFrame(active, frame.splice(0, FRAME));
+    if (frame.length === FRAME) {
+      const voice = frame.splice(0, FRAME);
+      for (const role of ['caller', 'agent']) sendFrame(role, role === active ? voice : SILENCE);
+    }
   }
   const drop = Math.floor(readPos);
   inBuf = inBuf.slice(drop); readPos -= drop;
@@ -181,29 +189,42 @@ function stopPlayback() {
   for (const q of Object.values(play)) { q.nodes.forEach((n) => { try { n.stop(); } catch {} }); q.nodes = []; q.next = 0; }
 }
 
-// ---- hold to talk -------------------------------------------------------
+// ---- talk buttons: hold to talk, or tap to lock on -----------------------
+const btnFor = (role) => $(role === 'caller' ? 'talkCaller' : 'talkAgent');
+const LABELS = { caller: () => `Hold to speak ${SAMPLES[$('lang').value].name}`, agent: () => 'Hold to speak English' };
+function setButton(role, on, locked = false) {
+  const btn = btnFor(role);
+  btn.classList.toggle('on', on);
+  btn.textContent = locked ? 'Talking… tap to stop' : LABELS[role]();
+}
 function press(role) {
-  if (ended || active) return;
-  stopPlayback(); // talking over the translation cuts it off, like a real call
-  active = role; frame.length = 0; inBuf = new Float32Array(0); readPos = 0;
-  $(role === 'caller' ? 'talkCaller' : 'talkAgent').classList.add('on');
+  if (ended) return;
+  if (latched === role) { unlatching = true; return; } // second tap: stop on release
+  if (active) return;
+  // In turns mode, talking cuts off the last translation, like a real call.
+  // In live mode the translation keeps playing while you talk.
+  if (mode === 'turns') stopPlayback();
+  active = role; pressedAt = performance.now();
+  setButton(role, true);
 }
 function release(role) {
+  if (unlatching && latched === role) { unlatching = false; latched = null; stop(role); return; }
+  if (active !== role || latched === role) return;
+  if (performance.now() - pressedAt < LATCH_TAP_MS) { latched = role; setButton(role, true, true); return; }
+  stop(role);
+}
+function stop(role) {
   if (active !== role) return;
   active = null;
-  $(role === 'caller' ? 'talkCaller' : 'talkAgent').classList.remove('on');
-  if (frame.length) { while (frame.length < FRAME) frame.push(0xff); sendFrame(role, frame.splice(0, FRAME)); }
-  const silence = new Uint8Array(FRAME).fill(0xff);
-  for (let i = 0; i < TAIL_FRAMES; i += 1) sendFrame(role, silence);
+  setButton(role, false);
 }
 function wireTalk(id, role) {
   const btn = $(id);
   btn.addEventListener('pointerdown', (e) => { btn.setPointerCapture(e.pointerId); press(role); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, () => release(role));
+  for (const ev of ['pointerup', 'pointercancel']) btn.addEventListener(ev, () => release(role));
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
   btn.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(role); } });
   btn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(role); } });
-  btn.addEventListener('blur', () => release(role));
 }
 wireTalk('talkCaller', 'caller');
 wireTalk('talkAgent', 'agent');
@@ -212,7 +233,25 @@ wireTalk('talkAgent', 'agent');
 // side "caller": heard = what the caller said, said = English translation.
 // side "agent":  heard = what you said,        said = translation for the caller.
 const open = { caller: null, agent: null };
-function addTranscript({ side, kind, text }) {
+const PAUSE_NEW_LINE_MS = 2500; // live mode: start a new line after a pause
+let lastSide = null;
+function addTranscript({ side, kind, text, partial }) {
+  if (partial) {
+    let bubble = open[side];
+    const now = performance.now();
+    if (!bubble || lastSide !== side || now - bubble.lastAt > PAUSE_NEW_LINE_MS) {
+      bubble = document.createElement('div');
+      bubble.className = `msg ${side}`;
+      bubble.innerHTML = '<div class="orig"></div><div class="tr"></div>';
+      $('log').appendChild(bubble);
+      open[side] = bubble;
+    }
+    bubble.lastAt = now;
+    lastSide = side;
+    bubble.querySelector(kind === 'heard' ? '.orig' : '.tr').textContent += text;
+    $('log').scrollTop = $('log').scrollHeight;
+    return;
+  }
   let bubble = open[side];
   if (!bubble || (kind === 'heard' && bubble.dataset.heard)) {
     bubble = document.createElement('div');
@@ -254,7 +293,10 @@ function connect(role, params) {
         if (!settled) { settled = true; reject(new Error(m.message)); } else setStatus('Translation is not working. See the message below.');
       }
       else if (m.event === 'ended') showError('The demo reached its 15-minute limit. Start again to keep going.');
-      else if ((m.event === 'waiting' && role === 'caller') || (m.event === 'ready' && role === 'agent')) { settled = true; resolve(); }
+      else if ((m.event === 'waiting' && role === 'caller') || (m.event === 'ready' && role === 'agent')) {
+        if (m.mode) mode = m.mode;
+        settled = true; resolve();
+      }
     };
     ws.onclose = () => { if (!settled) { settled = true; reject(new Error('closed')); } end(); };
   });
@@ -306,7 +348,10 @@ async function start() {
   }
   $('talkCaller').disabled = false;
   $('talkAgent').disabled = false;
-  if (!$('msg').textContent) setStatus('Ready. Hold a button and speak.', true);
+  $('modeNote').textContent = mode === 'live'
+    ? 'Live mode: the translation starts a few words behind you, while you keep talking.'
+    : 'Turn mode: the translation starts when you pause or let go.';
+  if (!$('msg').textContent) setStatus('Ready. Hold a button (or tap to lock it on) and speak.', true);
   else setStatus('Translation is not working. See the message below.');
 }
 
@@ -321,7 +366,8 @@ function end() {
   ctx?.close();
   $('talkCaller').disabled = true;
   $('talkAgent').disabled = true;
-  document.querySelectorAll('.talk').forEach((b) => b.classList.remove('on'));
+  latched = null; unlatching = false;
+  setButton('caller', false); setButton('agent', false);
   setStatus('Demo ended');
   $('setup').style.display = 'block';
   $('start').textContent = 'Start again';

@@ -89,9 +89,10 @@ key** (Part 1 below).
    an IP address. Browsers only allow the microphone on `localhost` or `https://` pages.
 7. Enter your `DEMO_PASSWORD`, pick the caller's language, and click **Start demo**.
    Allow the microphone.
-8. Hold **Hold to speak Spanish** (or Hindi), say a sentence, and let go. If you don't
-   speak the language, read one of the sample sentences on the page. After a second or
-   two you hear the English translation, and both lines appear in the transcript.
+8. Tap **Hold to speak Spanish** (or Hindi) once to lock it on, or press and hold it, and
+   start talking. If you don't speak the language, read one of the sample sentences on the
+   page. The English translation starts a few words behind you while you keep talking, and
+   both lines fill in on the transcript. Tap again (or let go) to stop.
 9. Hold **Hold to speak English** and answer. You hear the Spanish (or Hindi) the
    caller would hear.
 
@@ -255,8 +256,8 @@ from working.
 2. You should hear "Para español, oprima uno" and then the Hindi option. Press **1** or
    **2**.
 3. Your cell rings and announces "Spanish speaking caller from … Press 1." Press **1**.
-4. Talk. Speak a full sentence, then pause. The translation plays after each pause, about
-   1–2 seconds later.
+4. Talk. The translation follows a few words behind, even while the other person is still
+   talking. (With `OPENAI_TRANSLATION_MODE=turns` it plays after each pause instead.)
 
 Not working? Watch Terminal 1 while you call, then check the troubleshooting table at the
 end of this guide.
@@ -348,7 +349,8 @@ always-on use, deploy to a host such as Railway, Render, or Fly:
 | You hear the caller but the translation is silent, or the logs show `OpenAI error` | Check that the OpenAI key is right and has credit (Part 1). An `invalid_api_key` or `insufficient_quota` message in the log tells you which. |
 | "You have no credits remaining" even though the key's organization has credit | The app may be using a different key. Check that the end of the key in `.env` matches the key list (`sk-...abcd`), and restart the app after editing `.env`. An old `OPENAI_API_KEY` set in Windows environment variables used to win over `.env`; the app now uses `.env` and prints `Using OPENAI_API_KEY from .env instead of…` when that happens. |
 | The demo page says "Wrong demo password" or the app says the password was "read as" fewer characters | A `#` in the password starts a comment in `.env`. Put the password in double quotes. |
-| The translator replies to the caller instead of translating | Known behaviour of general Realtime models. Tighten `src/prompts.ts`, or ask about switching to `gpt-realtime-translate`. |
+| The translator replies to the caller instead of translating | Only happens in `turns` mode (a general voice model). Use the default `live` mode, or tighten `src/prompts.ts`. |
+| Silence when someone speaks English to the English side (live mode) | The live model doesn't repeat speech that's already in the listener's language. Set `FORWARD_AUDIO_BEFORE_TRANSLATION=true` to also pass the original audio. |
 | The `/agent` page says "Browser answering is off" | `FORWARD_TO` is still a phone number. Set `FORWARD_TO=client:owner` and restart. |
 | The `/agent` page says "Too many attempts" | Five wrong passwords locked that IP for 15 minutes. Wait, or restart the app to clear it. |
 | The browser can't use the microphone | The page must be opened over `https://`, not `http://`. Check the browser's site permissions. |

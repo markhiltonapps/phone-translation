@@ -10,6 +10,9 @@ Object.assign(process.env, {
   TWILIO_VALIDATE_SIGNATURES: 'true',
   OPENAI_API_KEY: 'sk-test',
   OPENAI_REALTIME_URL: 'ws://127.0.0.1:5099/v1/realtime',
+  // The phone and browser flow tests use the turn-based engine; live mode
+  // has its own tests (tests/live-translation.test.ts).
+  OPENAI_TRANSLATION_MODE: 'turns',
 });
 
 // Browser calling (TwiML App + API key) and limits.

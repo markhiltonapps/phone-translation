@@ -157,15 +157,34 @@ describe('demo stream', () => {
     const transcripts = caller.events.filter((e) => e.event === 'transcript');
     expect(transcripts).toEqual(
       expect.arrayContaining([
-        { event: 'transcript', side: 'caller', kind: 'heard', text: 'namaste' },
+        {
+          event: 'transcript',
+          side: 'caller',
+          kind: 'heard',
+          text: 'namaste',
+          partial: false,
+        },
         {
           event: 'transcript',
           side: 'caller',
           kind: 'said',
           text: 'EN<-namaste',
+          partial: false,
         },
-        { event: 'transcript', side: 'agent', kind: 'heard', text: 'hello' },
-        { event: 'transcript', side: 'agent', kind: 'said', text: 'XX<-hello' },
+        {
+          event: 'transcript',
+          side: 'agent',
+          kind: 'heard',
+          text: 'hello',
+          partial: false,
+        },
+        {
+          event: 'transcript',
+          side: 'agent',
+          kind: 'said',
+          text: 'XX<-hello',
+          partial: false,
+        },
       ]),
     );
 

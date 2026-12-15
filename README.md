@@ -105,21 +105,34 @@ Browser audio travels to Twilio as Opus (wideband). The translation leg is still
 > audio feed), `<Dial><Client>`, and outbound calls with your own TwiML. Upgrade first.
 > For every key, step by step, see **[docs/SETUP.md](docs/SETUP.md)**.
 
+## Translation engines: live (default) and turns
+
+| | `live` (default) | `turns` |
+|---|---|---|
+| Model | `gpt-realtime-translate`, OpenAI's dedicated interpreter | `gpt-realtime-2.1`, a voice assistant told to translate |
+| When you hear it | A few words behind the speaker, while they keep talking | After the speaker pauses, for the whole turn |
+| Long speeches | Translated continuously | Wait until the speaker stops |
+| Prompts | None needed; it only translates | `src/prompts.ts`; may occasionally answer instead of translating |
+| Audio | 24 kHz PCM16, converted to and from phone audio in `src/services/audio.ts` | Phone audio (µ-law) directly |
+| Billing | Per minute of audio, per direction | Per audio token |
+
+Set `OPENAI_TRANSLATION_MODE=turns` in `.env` to switch back.
+
+Live mode streams both directions continuously, like a phone line, including silence.
+OpenAI notes that it may not translate speech already in the listener's language, so if
+the caller says something in English you may hear nothing. Set
+`FORWARD_AUDIO_BEFORE_TRANSLATION=true` if you also want to hear the original.
+Live mode isn't available on OpenAI's free usage tier.
+
 ## Tips for good translation
 
-- Speak in complete sentences, then pause briefly. Translation starts when each speaker stops
-  (server VAD), so expect a 1–2 second delay per turn.
-- If the translator sometimes replies instead of translating, tighten `src/prompts.ts`. You
-  can also try OpenAI's dedicated `gpt-realtime-translate` endpoint (see below).
+- In live mode, just talk. Translation follows a few words behind.
+- In turns mode, speak in complete sentences, then pause briefly; expect a 1–2 second
+  delay per turn. If the translator sometimes replies instead of translating, tighten
+  `src/prompts.ts`.
 - To change the menu voices or phrases, or to add a language, edit `src/languages.ts`.
-
-## Possible upgrade: `gpt-realtime-translate`
-
-OpenAI now offers a translation-specific realtime endpoint
-(`wss://api.openai.com/v1/realtime/translations?model=gpt-realtime-translate`). It is built
-to translate rather than converse. It takes 24 kHz PCM16, though, while Twilio streams 8 kHz
-µ-law, so switching would need resampling and transcoding in `AudioInterceptor`. This
-version uses `gpt-realtime-2.1`, which accepts µ-law directly.
+  Live mode supports these output languages: English, Spanish, Hindi, Portuguese, French,
+  German, Italian, Russian, Japanese, Korean, Chinese, Indonesian and Vietnamese.
 
 ## Configuration
 
@@ -136,8 +149,10 @@ version uses `gpt-realtime-2.1`, which accepts µ-law directly.
 | `TRUST_PROXY` | `true` | Read the visitor IP from `X-Forwarded-For` (right behind ngrok/Railway/etc.) |
 | `PUBLIC_HOST` | (required for calls) | `NGROK_DOMAIN` is also accepted |
 | `DEMO_PASSWORD` | (none) | Turns on `/demo`. With no Twilio settings, the app runs the demo only. Set either all of the Twilio call settings (`PUBLIC_HOST`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMBER`, `FORWARD_TO`) or none |
-| `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1` | |
-| `OPENAI_VOICE` | `marin` | Voice for translated speech |
+| `OPENAI_TRANSLATION_MODE` | `live` | `live`: translate while the speaker talks. `turns`: translate after each pause |
+| `OPENAI_TRANSLATE_MODEL` | `gpt-realtime-translate` | Live mode model |
+| `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1` | Turns mode model |
+| `OPENAI_VOICE` | `marin` | Voice for translated speech (turns mode) |
 | `TWILIO_VALIDATE_SIGNATURES` | `true` | Only disable for local curl experiments |
 | `FORWARD_AUDIO_BEFORE_TRANSLATION` | `false` | `true` lets each side also hear the untranslated original |
 

@@ -14,6 +14,8 @@ export type CallerLanguage = {
   key: string;
   /** English name, used in prompts to OpenAI and in the whisper to you. */
   name: string;
+  /** Output language code for OpenAI live translation (gpt-realtime-translate). */
+  code: string;
   sayLanguage: string;
   sayVoice: string;
   /** Spoken to the caller after they pick, while your cell rings. */
@@ -29,6 +31,7 @@ export const LANGUAGES: CallerLanguage[] = [
     digit: '1',
     key: 'spanish',
     name: 'Spanish',
+    code: 'es',
     sayLanguage: 'es-US',
     sayVoice: 'Polly.Lupe',
     connecting:
@@ -47,6 +50,7 @@ export const LANGUAGES: CallerLanguage[] = [
     digit: '2',
     key: 'hindi',
     name: 'Hindi',
+    code: 'hi',
     sayLanguage: 'hi-IN',
     sayVoice: 'Polly.Aditi',
     connecting:

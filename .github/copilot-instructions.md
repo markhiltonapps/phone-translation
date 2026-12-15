@@ -34,14 +34,15 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `src/routes/incoming-call.ts`: caller IVR (`/incoming-call`, `/language-selected`).
 - `src/routes/agent-call.ts`: your leg (cell or /agent) (`/agent-answer`, `/agent-accepted`, `/agent-status`).
 - `src/routes/intercept.ts`: Media Stream websocket for both legs; dials FORWARD_TO.
-- `src/services/AudioInterceptor.ts`: per-call bridge and the two OpenAI Realtime sessions (GA interface).
+- `src/services/AudioInterceptor.ts`: per-call bridge and the two OpenAI sessions, one per direction. `OPENAI_TRANSLATION_MODE=live` (default) uses `gpt-realtime-translate` on `/v1/realtime/translations` (continuous, 24 kHz PCM16, no prompts); `turns` uses `gpt-realtime-2.1` on `/v1/realtime` with `src/prompts.ts` and server VAD.
+- `src/services/audio.ts`: µ-law codec and 8 kHz <-> 24 kHz resamplers (with a low-pass filter on the way down) for live mode.
 - `src/services/twilio.ts`: Twilio client, signature validation, shared TwiML.
 - `src/services/PendingCalls.ts`: CallSids a signed webhook just connected (gate for `/intercept`).
 - `src/routes/web.ts`: pages, Voice SDK file, access tokens, rate limits.
 - `src/routes/demo.ts` + `public/demo.html`: browser-only demo at `/demo` (no Twilio). The page sends 8 kHz µ-law over two Media-Stream-style websockets, so it reuses `AudioInterceptor`. Needs only `OPENAI_API_KEY` + `DEMO_PASSWORD`; without Twilio settings, only the demo routes are registered (`routes/index.ts`).
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).
-- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `demo.test.ts` (demo-only mode), `helpers.ts`.
+- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `demo.test.ts` (demo-only mode), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
 
 ## Agent boundaries
 

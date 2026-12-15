@@ -75,8 +75,17 @@ const ConfigSchema = Type.Strict(
     OPENAI_REALTIME_URL: Type.String({
       default: 'wss://api.openai.com/v1/realtime',
     }),
+    // live:  gpt-realtime-translate interprets while the speaker is still
+    //        talking (a few words behind), with no turn-taking.
+    // turns: gpt-realtime-2.1 waits for each pause, then translates the turn.
+    OPENAI_TRANSLATION_MODE: Type.Union(
+      [Type.Literal('live'), Type.Literal('turns')],
+      { default: 'live' },
+    ),
+    OPENAI_TRANSLATE_MODEL: Type.String({ default: 'gpt-realtime-translate' }),
+    // Used in turns mode only.
     OPENAI_REALTIME_MODEL: Type.String({ default: 'gpt-realtime-2.1' }),
-    // Voice OpenAI uses for translated speech (both directions).
+    // Voice for translated speech in turns mode (both directions).
     OPENAI_VOICE: Type.String({ default: 'marin' }),
     FORWARD_AUDIO_BEFORE_TRANSLATION: Type.String({ default: 'false' }),
   }),

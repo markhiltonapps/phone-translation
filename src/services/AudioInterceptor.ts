@@ -2,6 +2,7 @@ import { FastifyBaseLogger } from 'fastify';
 import WebSocket from 'ws';
 
 import StreamSocket, { MediaBaseAudioMessage } from '@/services/StreamSocket';
+import { Downsampler, Upsampler } from '@/services/audio';
 import { Config } from '@/config';
 import { CallerLanguage } from '@/languages';
 import { callerToEnglishPrompt, englishToCallerPrompt } from '@/prompts';
@@ -22,6 +23,8 @@ type AudioInterceptorOptions = {
     side: 'caller' | 'agent',
     kind: 'heard' | 'said',
     text: string,
+    /** True in live mode: text is the next piece, append it to the line. */
+    partial?: boolean,
   ) => void;
   /** OpenAI rejected a request or its socket failed (e.g. a bad API key). */
   onError?: (side: 'caller' | 'agent', message: string) => void;
@@ -83,6 +86,11 @@ export default class AudioInterceptor {
   #agentOpenAISocket?: WebSocket;
 
   #agentFirstAudioTime?: number;
+
+  /** Live mode: phone audio (8 kHz µ-law) -> 24 kHz PCM16, per side. */
+  readonly #callerUpsampler = new Upsampler();
+
+  readonly #agentUpsampler = new Upsampler();
 
   #callerMessages: BufferedMessage[] = [];
 
@@ -151,7 +159,11 @@ export default class AudioInterceptor {
     const now = Date.now();
     this.#agentFirstAudioTime ??= now;
     if (now - this.#agentFirstAudioTime >= this.#agentLeadInMs) {
-      this.appendAudio(this.#agentOpenAISocket, message.media.payload);
+      this.appendAudio(
+        this.#agentOpenAISocket,
+        message.media.payload,
+        this.#agentUpsampler,
+      );
     }
   }
 
@@ -159,33 +171,128 @@ export default class AudioInterceptor {
     if (this.config.FORWARD_AUDIO_BEFORE_TRANSLATION === 'true') {
       this.#agentSocket?.send([message.media.payload]);
     }
-    this.appendAudio(this.#callerOpenAISocket, message.media.payload);
+    this.appendAudio(
+      this.#callerOpenAISocket,
+      message.media.payload,
+      this.#callerUpsampler,
+    );
   }
 
   /**
-   * Opens the two OpenAI Realtime sessions (GA interface — no OpenAI-Beta
-   * header; that beta shape was shut down in May 2026).
+   * Opens the two OpenAI sessions, one per direction (GA interface — no
+   * OpenAI-Beta header; that beta shape was shut down in May 2026).
    */
   private setupOpenAISockets() {
+    const toAgent = (delta: string) => this.#agentSocket?.send([delta]);
+    const toCaller = (delta: string) => this.#callerSocket?.send([delta]);
+
+    if (this.config.OPENAI_TRANSLATION_MODE === 'live') {
+      this.#callerOpenAISocket = this.openLiveTranslator(
+        'caller',
+        'en',
+        toAgent,
+      );
+      this.#agentOpenAISocket = this.openLiveTranslator(
+        'agent',
+        this.language.code,
+        toCaller,
+      );
+      return;
+    }
+
     const url = `${this.config.OPENAI_REALTIME_URL}?model=${encodeURIComponent(
       this.config.OPENAI_REALTIME_MODEL,
     )}`;
     const { name, examples } = this.language;
-
     this.#callerOpenAISocket = this.openTranslator(
       'caller',
       url,
       callerToEnglishPrompt(name, examples),
       this.#callerMessages,
-      (delta) => this.#agentSocket?.send([delta]),
+      toAgent,
     );
     this.#agentOpenAISocket = this.openTranslator(
       'agent',
       url,
       englishToCallerPrompt(name, examples),
       this.#agentMessages,
-      (delta) => this.#callerSocket?.send([delta]),
+      toCaller,
     );
+  }
+
+  /**
+   * Live mode: OpenAI's dedicated interpreter (gpt-realtime-translate). It
+   * translates continuously while the person is still talking: no turns,
+   * no response.create, no prompt. It takes and returns 24 kHz PCM16.
+   */
+  private openLiveTranslator(
+    label: 'caller' | 'agent',
+    targetLanguage: string,
+    onAudio: (base64Ulaw: string) => void,
+  ) {
+    const base = this.config.OPENAI_REALTIME_URL.replace(/\/+$/, '');
+    const url = `${base}/translations?model=${encodeURIComponent(
+      this.config.OPENAI_TRANSLATE_MODEL,
+    )}`;
+    const socket = new WebSocket(url, {
+      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}` },
+    });
+    const downsampler = new Downsampler();
+
+    socket.on('open', () => {
+      this.logger.info(
+        `[${label}] OpenAI live translation socket open (-> ${targetLanguage})`,
+      );
+      AudioInterceptor.send(socket, {
+        type: 'session.update',
+        session: {
+          audio: {
+            input: {
+              transcription: { model: 'gpt-realtime-whisper' },
+              noise_reduction: { type: 'near_field' },
+            },
+            output: { language: targetLanguage },
+          },
+        },
+      });
+    });
+
+    socket.on('message', (raw) => {
+      let event: OpenAIServerEvent;
+      try {
+        event = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      switch (event.type) {
+        case 'session.output_audio.delta': {
+          if (!event.delta) break;
+          const ulaw = downsampler.process(Buffer.from(event.delta, 'base64'));
+          if (ulaw.length) onAudio(ulaw.toString('base64'));
+          break;
+        }
+        // Transcripts are call content: never logged above trace.
+        case 'session.input_transcript.delta':
+          if (event.delta)
+            this.#onTranscript?.(label, 'heard', event.delta, true);
+          break;
+        case 'session.output_transcript.delta':
+          if (event.delta)
+            this.#onTranscript?.(label, 'said', event.delta, true);
+          break;
+        case 'session.updated':
+          this.logger.info(`[${label}] OpenAI live translation configured`);
+          break;
+        case 'error':
+          this.reportOpenAIError(label, event.error);
+          break;
+        default:
+          this.logger.trace(`[${label}] OpenAI event ${event.type}`);
+      }
+    });
+
+    this.watchConnection(socket, label);
+    return socket;
   }
 
   private openTranslator(
@@ -262,19 +369,27 @@ export default class AudioInterceptor {
           this.logger.info(`[${label}] OpenAI session configured`);
           break;
         case 'error':
-          this.logger.error(
-            `[${label}] OpenAI error: ${JSON.stringify(event.error)}`,
-          );
-          this.#onError?.(
-            label,
-            (event.error as { message?: string })?.message ?? 'OpenAI error',
-          );
+          this.reportOpenAIError(label, event.error);
           break;
         default:
           this.logger.trace(`[${label}] OpenAI event ${event.type}`);
       }
     });
 
+    this.watchConnection(socket, label);
+    return socket;
+  }
+
+  private reportOpenAIError(label: 'caller' | 'agent', error: unknown) {
+    this.logger.error(`[${label}] OpenAI error: ${JSON.stringify(error)}`);
+    this.#onError?.(
+      label,
+      (error as { message?: string })?.message ?? 'OpenAI error',
+    );
+  }
+
+  /** Reports refused/failed/closed OpenAI connections (both modes). */
+  private watchConnection(socket: WebSocket, label: 'caller' | 'agent') {
     // If OpenAI refuses the connection (bad key, no quota, unknown model),
     // read its explanation instead of ws's bare "Unexpected server response".
     let refused = false;
@@ -309,13 +424,26 @@ export default class AudioInterceptor {
         `[${label}] OpenAI socket closed (${code} ${reason.toString()})`,
       );
     });
-
-    return socket;
   }
 
-  private appendAudio(socket: WebSocket | undefined, audio: string) {
+  private appendAudio(
+    socket: WebSocket | undefined,
+    ulawBase64: string,
+    upsampler: Upsampler,
+  ) {
     if (!socket) return;
-    AudioInterceptor.send(socket, { type: 'input_audio_buffer.append', audio });
+    if (this.config.OPENAI_TRANSLATION_MODE === 'live') {
+      const pcm = upsampler.process(Buffer.from(ulawBase64, 'base64'));
+      AudioInterceptor.send(socket, {
+        type: 'session.input_audio_buffer.append',
+        audio: pcm.toString('base64'),
+      });
+      return;
+    }
+    AudioInterceptor.send(socket, {
+      type: 'input_audio_buffer.append',
+      audio: ulawBase64,
+    });
   }
 
   private static send(socket: WebSocket, message: object) {

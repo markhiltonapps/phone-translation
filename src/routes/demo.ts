@@ -79,8 +79,8 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
           timers.forEach(clearTimeout);
           rooms.delete(room);
         },
-        onTranscript: (side, kind, text) =>
-          tell({ event: 'transcript', side, kind, text }),
+        onTranscript: (side, kind, text, partial) =>
+          tell({ event: 'transcript', side, kind, text, partial: !!partial }),
         onError: (side, message) => tell({ event: 'error', side, message }),
       });
       interceptor.callerSocket = ss;
@@ -114,9 +114,13 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       ss.interceptorKey = room;
       interceptor.agentSocket = ss;
       interceptor.start();
-      tell({ event: 'ready' });
+      const ready = {
+        event: 'ready',
+        mode: server.config.OPENAI_TRANSLATION_MODE,
+      };
+      tell(ready);
       // The page listens for transcripts and status on the caller socket.
-      tellCaller({ event: 'ready' });
+      tellCaller(ready);
       return undefined;
     };
 
