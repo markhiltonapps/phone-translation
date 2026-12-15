@@ -42,6 +42,14 @@
   .msg .orig { font-weight:600; }
   .msg .tr { color:var(--muted); }
   .msg .tr::before { content:"→ "; }
+  .share { margin-top:18px; border:1px dashed var(--line); border-radius:14px; padding:14px; }
+  .share h2 { font-size:1rem; margin:0 0 4px; }
+  .share p { margin:0 0 10px; color:var(--muted); font-size:.9rem; }
+  .share .row { display:flex; gap:8px; }
+  .share input { margin:0; font-size:.9rem; }
+  .share button { padding:8px 14px; white-space:nowrap; }
+  #listenerCount { font-weight:600; color:var(--ok); }
+  #localWarn { color:var(--danger); margin:10px 0 0; }
   #msg { margin-top:16px; color:var(--danger); min-height:1.4em; }
   footer { margin-top:18px; color:var(--muted); font-size:.85rem; }
   @media (max-width:560px) { .sides { grid-template-columns:1fr; } }
@@ -85,6 +93,17 @@
     <div id="log"></div>
   </section>
 
+  <section class="share">
+    <h2>Listening link <span id="listenerCount"></span></h2>
+    <p>Send this to anyone who should hear the translation live. They don't need the password and can't talk. The link stays the same each time you start, so you can send it ahead of time.</p>
+    <div class="row">
+      <input id="listenLink" readonly aria-label="Listening link">
+      <button id="copyLink">Copy</button>
+      <button id="newLink" title="Make a new link. The old one stops working the next time you start.">New link</button>
+    </div>
+    <p id="localWarn"></p>
+  </section>
+
   <p id="msg" role="alert"></p>
   <footer>Uses your microphone. Headphones work best, so the speakers don't feed back into the mic. Hold a button while you talk, or tap it once to keep it on and tap again to stop. Keyboard: focus a button and hold Space. <span id="modeNote"></span></footer>
 </main>
@@ -124,6 +143,34 @@ function ulawToLinear(u) {
 const toB64 = (bytes) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+// ---- listening link -------------------------------------------------------
+const LISTEN_CODE = /^[A-Za-z0-9_-]{20,64}$/;
+const newCode = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let listenCode = localStorage.getItem('demoListenCode');
+if (!LISTEN_CODE.test(listenCode || '')) { listenCode = newCode(); localStorage.setItem('demoListenCode', listenCode); }
+function showLink() {
+  $('listenLink').value = `${location.origin}/listen#${listenCode}`;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  $('localWarn').textContent = local
+    ? 'This page is open at a local address, so this link only works on this computer. Open the page through your public https address to get a link others can use.'
+    : '';
+}
+showLink();
+$('copyLink').addEventListener('click', async () => {
+  $('listenLink').select();
+  try { await navigator.clipboard.writeText($('listenLink').value); } catch { document.execCommand('copy'); }
+  $('copyLink').textContent = 'Copied';
+  setTimeout(() => { $('copyLink').textContent = 'Copy'; }, 1500);
+});
+$('newLink').addEventListener('click', () => {
+  if (!confirm('Make a new listening link? The old link stops working the next time you start the demo.')) return;
+  listenCode = newCode(); localStorage.setItem('demoListenCode', listenCode); showLink();
+});
+function setListeners(n) {
+  $('listenerCount').textContent = n ? `· ${n} listening` : '';
+}
 
 // ---- state ----------------------------------------------------------------
 let ctx, micStream, worklet, sockets = {}, active = null, ended = true;
@@ -288,6 +335,7 @@ function connect(role, params) {
       const m = JSON.parse(e.data);
       if (m.event === 'media') playUlaw(role, fromB64(m.media.payload));
       else if (m.event === 'transcript') addTranscript(m);
+      else if (m.event === 'listeners') setListeners(m.count);
       else if (m.event === 'error') {
         showError(friendly(m.message));
         if (!settled) { settled = true; reject(new Error(m.message)); } else setStatus('Translation is not working. See the message below.');
@@ -340,7 +388,7 @@ async function start() {
 
   const room = randomId();
   try {
-    await connect('caller', { password, lang, room });
+    await connect('caller', { password, lang, room, listen: listenCode });
     await connect('agent', { password, room });
   } catch {
     end();
@@ -369,6 +417,7 @@ function end() {
   latched = null; unlatching = false;
   setButton('caller', false); setButton('agent', false);
   setStatus('Demo ended');
+  setListeners(0);
   $('setup').style.display = 'block';
   $('start').textContent = 'Start again';
 }

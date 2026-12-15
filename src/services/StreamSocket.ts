@@ -81,6 +81,8 @@ export default class StreamSocket {
 
   private onStopCallback: OnCallback<StopBaseAudioMessage>[] = [];
 
+  private onSendCallback: OnCallback<string>[] = [];
+
   constructor(options: StreamSocketOptions) {
     this.logger = options.logger;
     this.socket = options.socket;
@@ -138,6 +140,15 @@ export default class StreamSocket {
   };
 
   /**
+   * Adds a callback that gets a copy of every audio payload (base64) sent
+   * to this stream. The demo uses it to let listeners hear along.
+   * @param callback
+   */
+  public onSend = (callback: OnCallback<string>) => {
+    this.onSendCallback.push(callback);
+  };
+
+  /**
    * Sends a message to the socket
    * @param messages
    * @param isLast
@@ -159,6 +170,7 @@ export default class StreamSocket {
       },
     };
     this.socket.send(JSON.stringify(mediaMessage));
+    this.onSendCallback.forEach((cb) => cb(payload));
     if (isLast) {
       const markMessage = {
         event: 'mark',
@@ -178,6 +190,7 @@ export default class StreamSocket {
     this.onStartCallback = [];
     this.onConnectedCallback = [];
     this.onStopCallback = [];
+    this.onSendCallback = [];
     callbacks.forEach((cb) =>
       cb({ ...message, interceptorKey: this.interceptorKey }),
     );

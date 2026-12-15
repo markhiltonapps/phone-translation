@@ -3,16 +3,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { FastifyBaseLogger } from 'fastify';
+import type { WebSocket } from 'ws';
 
 import { byKey } from '@/languages';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import RateLimiter, { passwordMatches } from '@/services/RateLimiter';
 import StreamSocket, { StartBaseAudioMessage } from '@/services/StreamSocket';
 
-const PAGE = path.resolve(
+const PUBLIC = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../public/demo.html',
+  '../../public',
 );
+const PAGE = path.join(PUBLIC, 'demo.html');
+const LISTEN_PAGE = path.join(PUBLIC, 'listen.html');
 
 /** At most this many demo conversations at once (each holds two OpenAI sessions). */
 const MAX_ROOMS = 2;
@@ -22,6 +25,24 @@ const MAX_DEMO_MS = 15 * 60 * 1000;
 const JOIN_TIMEOUT_MS = 30 * 1000;
 
 const ROOM_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+/** A listening link's secret code (the page makes a random 128-bit one). */
+const LISTEN_CODE = /^[A-Za-z0-9_-]{20,64}$/;
+/** At most this many people listening along at once, across all links. */
+const MAX_LISTENERS = 25;
+/** A listener is disconnected after this long. */
+const MAX_LISTEN_MS = 3 * 60 * 60 * 1000;
+/** Skip audio for a listener whose connection has this much backed up. */
+const MAX_BUFFERED_BYTES = 512 * 1024;
+
+type Side = 'caller' | 'agent';
+type Listener = {
+  socket: WebSocket;
+  /** Whose ears: "agent" hears the English, "caller" the caller's language. */
+  hear: Side;
+  /** Also send the untranslated voice of the other person. */
+  original: boolean;
+};
 
 /**
  * Browser-only demo: no Twilio, no phone line. The /demo page plays both
@@ -37,15 +58,108 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
   const failLimiter = new RateLimiter(5, 15 * 60 * 1000);
   const rooms = new Map<
     string,
-    { interceptor: AudioInterceptor; tellCaller: (msg: object) => void }
+    {
+      interceptor: AudioInterceptor;
+      tellCaller: (msg: object) => void;
+      listenCode?: string;
+    }
   >();
 
-  server.get('/demo', async (_req, reply) =>
+  // Listening links: anyone with the link's code hears the demo that the
+  // presenter runs with that code, without the password and without being
+  // able to talk. The link outlives a single demo, so the presenter can
+  // stop and start again and listeners stay connected.
+  const listeners = new Map<string, Set<Listener>>();
+  const live = new Map<
+    string,
+    { language: string; tellCaller: (msg: object) => void }
+  >();
+  let listenerCount = 0;
+
+  const cast = (
+    code: string | undefined,
+    msg: object,
+    wants: (l: Listener) => boolean = () => true,
+    isAudio = false,
+  ) => {
+    const set = code ? listeners.get(code) : undefined;
+    if (!set) return;
+    const text = JSON.stringify(msg);
+    set.forEach((l) => {
+      if (l.socket.readyState !== l.socket.OPEN || !wants(l)) return;
+      if (isAudio && l.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
+      l.socket.send(text);
+    });
+  };
+  const countFor = (code: string) => listeners.get(code)?.size ?? 0;
+  const tellPresenter = (code: string) =>
+    live.get(code)?.tellCaller({ event: 'listeners', count: countFor(code) });
+
+  const sendPage = (file: string) => async (_req: unknown, reply: any) =>
     reply
       .type('text/html; charset=utf-8')
       .header('Cache-Control', 'no-cache')
-      .send(await readFile(PAGE)),
-  );
+      .header('Referrer-Policy', 'no-referrer')
+      .send(await readFile(file));
+
+  server.get('/demo', sendPage(PAGE));
+  server.get('/listen', sendPage(LISTEN_PAGE));
+
+  server.get('/demo/listen', { websocket: true }, (socket, req) => {
+    const logger = req.diScope.resolve<FastifyBaseLogger>('logger');
+    const tell = (msg: object) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
+    };
+    if (listenerCount >= MAX_LISTENERS) {
+      tell({ event: 'error', message: 'Too many people are listening.' });
+      socket.close();
+      return;
+    }
+    listenerCount += 1;
+
+    let code: string | undefined;
+    const me: Listener = { socket, hear: 'agent', original: false };
+    const giveUp = setTimeout(() => {
+      if (!code) socket.close();
+    }, 10 * 1000);
+    const timeLimit = setTimeout(() => socket.close(), MAX_LISTEN_MS);
+
+    socket.on('message', (raw) => {
+      if (raw.toString().length > 512) return;
+      let msg: { listen?: unknown; hear?: unknown; original?: unknown };
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      me.hear = msg.hear === 'caller' ? 'caller' : 'agent';
+      me.original = msg.original === true;
+      if (code) return;
+      if (typeof msg.listen !== 'string' || !LISTEN_CODE.test(msg.listen)) {
+        tell({ event: 'error', message: 'This listening link is not valid.' });
+        socket.close();
+        return;
+      }
+      code = msg.listen;
+      if (!listeners.has(code)) listeners.set(code, new Set());
+      listeners.get(code)!.add(me);
+      const now = live.get(code);
+      tell(now ? { event: 'live', language: now.language } : { event: 'idle' });
+      tellPresenter(code);
+      logger.info('Listener joined a demo link');
+    });
+
+    socket.on('close', () => {
+      clearTimeout(giveUp);
+      clearTimeout(timeLimit);
+      listenerCount -= 1;
+      if (!code) return;
+      const set = listeners.get(code);
+      set?.delete(me);
+      if (set && set.size === 0) listeners.delete(code);
+      tellPresenter(code);
+    });
+  });
 
   server.get('/demo/stream', { websocket: true }, (socket, req) => {
     const logger = req.diScope.resolve<FastifyBaseLogger>('logger');
@@ -58,7 +172,11 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       ss.close();
     };
 
-    const startCaller = (room: string, langKey: string) => {
+    const startCaller = (
+      room: string,
+      langKey: string,
+      listenCode: string | undefined,
+    ) => {
       const language = byKey(langKey);
       if (!language) return reject('Pick Spanish or Hindi.');
       if (rooms.has(room)) return reject('That demo is already running.');
@@ -78,13 +196,50 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
         onClose: () => {
           timers.forEach(clearTimeout);
           rooms.delete(room);
+          if (listenCode && live.get(listenCode)?.tellCaller === tell) {
+            live.delete(listenCode);
+            cast(listenCode, { event: 'idle' });
+          }
         },
-        onTranscript: (side, kind, text, partial) =>
-          tell({ event: 'transcript', side, kind, text, partial: !!partial }),
+        onTranscript: (side, kind, text, partial) => {
+          const msg = {
+            event: 'transcript',
+            side,
+            kind,
+            text,
+            partial: !!partial,
+          };
+          tell(msg);
+          cast(listenCode, msg);
+        },
         onError: (side, message) => tell({ event: 'error', side, message }),
       });
       interceptor.callerSocket = ss;
-      rooms.set(room, { interceptor, tellCaller: tell });
+      rooms.set(room, { interceptor, tellCaller: tell, listenCode });
+
+      if (listenCode) {
+        live.set(listenCode, { language: language.name, tellCaller: tell });
+        cast(listenCode, { event: 'live', language: language.name });
+        tellPresenter(listenCode);
+        // What the caller hears (the translation of you) and what the
+        // caller says (the original, for listeners who want it).
+        ss.onSend((payload) =>
+          cast(
+            listenCode,
+            { event: 'audio', kind: 'translation', payload },
+            (l) => l.hear === 'caller',
+            true,
+          ),
+        );
+        ss.onMedia((m) =>
+          cast(
+            listenCode,
+            { event: 'audio', kind: 'original', payload: m.media.payload },
+            (l) => l.hear === 'agent' && l.original,
+            true,
+          ),
+        );
+      }
 
       timers.push(
         setTimeout(() => {
@@ -110,9 +265,27 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       ) {
         return reject('Demo not found. Press Start again.');
       }
-      const { interceptor, tellCaller } = entry;
+      const { interceptor, tellCaller, listenCode } = entry;
       ss.interceptorKey = room;
       interceptor.agentSocket = ss;
+      if (listenCode) {
+        ss.onSend((payload) =>
+          cast(
+            listenCode,
+            { event: 'audio', kind: 'translation', payload },
+            (l) => l.hear === 'agent',
+            true,
+          ),
+        );
+        ss.onMedia((m) =>
+          cast(
+            listenCode,
+            { event: 'audio', kind: 'original', payload: m.media.payload },
+            (l) => l.hear === 'caller' && l.original,
+            true,
+          ),
+        );
+      }
       interceptor.start();
       const ready = {
         event: 'ready',
@@ -146,8 +319,14 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
         reject('Bad request.');
         return;
       }
-      if (params.role === 'caller') startCaller(room, String(params.lang));
-      else if (params.role === 'agent') startAgent(room);
+      const listen = String(params.listen ?? '');
+      if (params.role === 'caller') {
+        startCaller(
+          room,
+          String(params.lang),
+          LISTEN_CODE.test(listen) ? listen : undefined,
+        );
+      } else if (params.role === 'agent') startAgent(room);
       else reject('Bad request.');
     });
 

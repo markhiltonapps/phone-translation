@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Listen to the live translation</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#dfe3e8; --bg:#f6f7f9; --brand:#0b5fff; --danger:#d93636; --ok:#1a8f4c; --caller:#7a3df0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif; color:var(--ink); background:var(--bg); padding:24px; }
+  main { max-width:720px; margin:0 auto; background:#fff; border:1px solid var(--line); border-radius:16px; padding:28px; }
+  h1 { font-size:1.4rem; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .choice { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px; }
+  .choice button { font:inherit; cursor:pointer; border-radius:12px; border:2px solid var(--line); background:#fff; color:var(--ink); padding:14px; font-weight:600; }
+  .choice button[aria-pressed="true"] { border-color:var(--brand); background:#eef3ff; color:var(--brand); }
+  .opt { display:flex; gap:10px; align-items:flex-start; color:var(--muted); font-size:.92rem; margin-bottom:18px; }
+  .opt input { margin-top:4px; width:18px; height:18px; }
+  #go { font:inherit; cursor:pointer; width:100%; border-radius:12px; border:0; background:var(--brand); color:#fff; padding:16px; font-size:1.1rem; font-weight:600; }
+  #go:focus-visible, .choice button:focus-visible { outline:3px solid #9bbcff; outline-offset:2px; }
+  #status { margin:18px 0 0; font-weight:600; }
+  .dot { display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--muted); margin-right:8px; vertical-align:middle; }
+  .live .dot { background:var(--danger); animation:pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity:.35; } }
+  #log { margin-top:16px; display:flex; flex-direction:column; gap:10px; max-height:55vh; overflow:auto; }
+  .msg { max-width:85%; border-radius:12px; padding:8px 12px; background:var(--bg); }
+  .msg.caller { align-self:flex-start; border-left:4px solid var(--caller); }
+  .msg.agent { align-self:flex-end; border-right:4px solid var(--brand); }
+  .msg .who { font-size:.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .msg .orig { color:var(--muted); }
+  .msg .tr { font-weight:600; }
+  #msg { margin-top:14px; color:var(--danger); min-height:1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Listen to the live translation</h1>
+  <p class="sub">You'll hear the translation as it happens, and see the words on screen.</p>
+
+  <div class="choice" role="group" aria-label="Which translation to hear">
+    <button id="hearAgent" aria-pressed="true">Hear it in English</button>
+    <button id="hearCaller" aria-pressed="false">Hear it in <span class="langName">the caller's language</span></button>
+  </div>
+  <label class="opt"><input id="original" type="checkbox"> <span>Also play the original voice, quietly. Leave this off if you can already hear the speaker, for example on a video call.</span></label>
+  <button id="go">Start listening</button>
+
+  <p id="status" aria-live="polite"><span class="dot"></span><span id="statusText">Press Start listening.</span></p>
+  <div id="log"></div>
+  <p id="msg" role="alert"></p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const code = decodeURIComponent(location.hash.slice(1));
+let ctx, ws, started = false, retry = 0, dead = false;
+let hear = 'agent', original = false;
+const play = { translation: { next: 0, nodes: [] }, original: { next: 0, nodes: [] } };
+const gains = {};
+const LEAD = 0.15; // seconds of cushion for bumpy connections
+
+function ulawToLinear(u) {
+  u = ~u & 0xff;
+  const sign = u & 0x80, exponent = (u >> 4) & 0x07, mantissa = u & 0x0f;
+  const s = (((mantissa << 3) + 0x84) << exponent) - 0x84;
+  return sign ? -s : s;
+}
+const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+function setStatus(text, isLive = false) {
+  $('statusText').textContent = text;
+  $('status').classList.toggle('live', isLive);
+}
+function showError(text) { $('msg').textContent = text || ''; }
+
+function playUlaw(kind, bytes) {
+  const buf = ctx.createBuffer(1, bytes.length, 8000);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < bytes.length; i += 1) ch[i] = ulawToLinear(bytes[i]) / 32768;
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(gains[kind]);
+  const q = play[kind];
+  q.next = Math.max(q.next, ctx.currentTime + LEAD);
+  src.start(q.next);
+  q.next += buf.duration;
+  q.nodes.push(src);
+  src.onended = () => { q.nodes = q.nodes.filter((n) => n !== src); };
+}
+function stopPlayback() {
+  for (const q of Object.values(play)) { q.nodes.forEach((n) => { try { n.stop(); } catch {} }); q.nodes = []; q.next = 0; }
+}
+
+// ---- transcript: the translation in bold, what was actually said above it ----
+const open = { caller: null, agent: null };
+let lastSide = null, langName = 'Caller';
+const PAUSE_NEW_LINE_MS = 2500;
+function bubbleFor(side, fresh) {
+  let bubble = open[side];
+  const now = performance.now();
+  if (fresh || !bubble || lastSide !== side || now - bubble.lastAt > PAUSE_NEW_LINE_MS) {
+    bubble = document.createElement('div');
+    bubble.className = `msg ${side}`;
+    bubble.innerHTML = '<div class="who"></div><div class="orig"></div><div class="tr"></div>';
+    bubble.querySelector('.who').textContent = side === 'caller' ? `Caller (${langName})` : 'English speaker';
+    $('log').appendChild(bubble);
+    open[side] = bubble;
+  }
+  bubble.lastAt = now;
+  lastSide = side;
+  return bubble;
+}
+function addTranscript({ side, kind, text, partial }) {
+  const field = kind === 'heard' ? '.orig' : '.tr';
+  if (partial) {
+    bubbleFor(side).querySelector(field).textContent += text;
+  } else {
+    const fresh = kind === 'heard' && open[side]?.dataset.heard;
+    const bubble = bubbleFor(side, fresh);
+    bubble.querySelector(field).textContent = text;
+    bubble.dataset[kind] = '1';
+    if (bubble.dataset.heard && bubble.dataset.said) open[side] = null;
+  }
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+// ---- choices ------------------------------------------------------------------
+function sendPrefs() {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ listen: code, hear, original }));
+}
+function choose(side) {
+  hear = side;
+  $('hearAgent').setAttribute('aria-pressed', String(side === 'agent'));
+  $('hearCaller').setAttribute('aria-pressed', String(side === 'caller'));
+  if (ctx) stopPlayback();
+  sendPrefs();
+}
+$('hearAgent').addEventListener('click', () => choose('agent'));
+$('hearCaller').addEventListener('click', () => choose('caller'));
+$('original').addEventListener('change', (e) => {
+  original = e.target.checked;
+  if (!original && ctx) { play.original.nodes.forEach((n) => { try { n.stop(); } catch {} }); play.original.nodes = []; play.original.next = 0; }
+  sendPrefs();
+});
+
+// ---- connection -----------------------------------------------------------------
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/demo/listen`);
+  ws.onopen = () => { retry = 0; sendPrefs(); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.event === 'audio') playUlaw(m.kind, fromB64(m.payload));
+    else if (m.event === 'transcript') addTranscript(m);
+    else if (m.event === 'live') {
+      langName = m.language;
+      document.querySelectorAll('.langName').forEach((el) => { el.textContent = m.language; });
+      showError('');
+      setStatus(`Live: ${m.language} and English`, true);
+    } else if (m.event === 'idle') {
+      stopPlayback();
+      setStatus('Connected. Waiting for the speaker to start…');
+    } else if (m.event === 'error') {
+      dead = true;
+      showError(m.message);
+    }
+  };
+  ws.onclose = () => {
+    if (dead) { setStatus('Not connected'); return; }
+    setStatus('Connection lost. Reconnecting…');
+    retry = Math.min(retry + 1, 5);
+    setTimeout(connect, retry * 1000);
+  };
+}
+
+$('go').addEventListener('click', async () => {
+  if (started) return;
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code)) {
+    showError('This link is incomplete. Ask for the listening link again and open the whole thing.');
+    return;
+  }
+  started = true;
+  ctx = new AudioContext();
+  await ctx.resume();
+  gains.translation = ctx.createGain(); gains.translation.gain.value = 1;
+  gains.original = ctx.createGain(); gains.original.gain.value = 0.35;
+  gains.translation.connect(ctx.destination);
+  gains.original.connect(ctx.destination);
+  $('go').textContent = 'Listening';
+  $('go').disabled = true;
+  setStatus('Connecting…');
+  connect();
+});
+</script>
+</body>
+</html>

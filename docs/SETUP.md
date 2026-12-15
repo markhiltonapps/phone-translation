@@ -99,6 +99,39 @@ key** (Part 1 below).
 Use headphones if you can, so the speakers don't feed back into the microphone. Each
 demo stops by itself after 15 minutes, and at most 2 run at once.
 
+### Let other people listen (for a meeting or a remote demo)
+
+The demo page has a **Listening link**. Anyone who opens it hears the translation live in
+their own browser and sees the words on screen. They don't need the password and can't
+talk. To make the link work for people on other computers, your demo needs a public
+address. The quickest free way is a Cloudflare quick tunnel (no account needed):
+
+1. Install it once. In PowerShell (Windows) run `winget install --id Cloudflare.cloudflared`,
+   or on a Mac run `brew install cloudflared`. On Windows, close and reopen PowerShell
+   afterwards.
+2. With `npm run dev` still running in its own window, open a second window and run:
+
+   ```bash
+   cloudflared tunnel --url http://localhost:5050
+   ```
+
+   After a few seconds it prints an address like `https://some-random-words.trycloudflare.com`.
+   Leave this window open for the whole meeting. The address changes each time you
+   restart it.
+3. Open that address with `/demo` on the end (for example
+   `https://some-random-words.trycloudflare.com/demo`) in your browser, instead of
+   localhost. The Listening link box now shows a link that works anywhere.
+4. Click **Copy** and send the link (in the meeting chat, for example). Each person opens
+   it and clicks **Start listening**. You'll see "· 1 listening" (and so on) next to the
+   link when people are connected.
+5. Start the demo and talk as usual. Listeners hear the English by default; they can tap
+   **Hear it in Spanish** to hear what the caller would hear.
+
+Tips: on a video call, ask listeners to stay muted, so their speakers don't feed the
+translation back into the call. On an iPhone, the silent switch also silences web pages,
+so turn silent mode off. Anyone with the link can listen whenever you run the demo;
+click **New link** to retire an old one.
+
 When you're ready for real calls, carry on with Part 2. Your `.env` will grow to hold
 the Twilio values; you can keep `DEMO_PASSWORD` in it, and `/demo` keeps working.
 

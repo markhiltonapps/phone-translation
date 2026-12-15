@@ -291,6 +291,134 @@ describe('demo stream', () => {
   });
 });
 
+describe('listening link', () => {
+  type Listener = {
+    events: any[];
+    audio: { kind: string; text: string }[];
+    closed: boolean;
+    prefs: (p: object) => void;
+    waitFor: (event: string, n?: number) => Promise<any>;
+    close: () => void;
+  };
+  const listen = async (first: object): Promise<Listener> => {
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/demo/listen`);
+    const l: Listener = {
+      events: [],
+      audio: [],
+      closed: false,
+      prefs: (p) => ws.send(JSON.stringify(p)),
+      waitFor: async (event, n = 1) => {
+        await waitFor(
+          () => l.events.filter((e) => e.event === event).length >= n,
+        );
+        return l.events.filter((e) => e.event === event).at(-1);
+      },
+      close: () => ws.close(),
+    };
+    ws.on('message', (raw) => {
+      const m = JSON.parse(raw.toString());
+      if (m.event === 'audio') {
+        l.audio.push({
+          kind: m.kind,
+          text: Buffer.from(m.payload, 'base64').toString(),
+        });
+      } else l.events.push(m);
+    });
+    ws.on('close', () => {
+      l.closed = true;
+    });
+    await new Promise((resolve) => {
+      ws.on('open', resolve);
+    });
+    ws.send(JSON.stringify(first));
+    return l;
+  };
+
+  it('lets someone with the link hear the translation, without the password', async () => {
+    const code = 'L1sten-link-code_0123456789';
+    const listener = await listen({ listen: code, hear: 'agent' });
+    await listener.waitFor('idle');
+
+    const room = `room-listen-${Date.now()}`;
+    const caller = await openDemo({
+      role: 'caller',
+      password: PASSWORD,
+      lang: 'spanish',
+      room,
+      listen: code,
+    });
+    await caller.waitFor('waiting');
+    expect((await listener.waitFor('live')).language).toBe('Spanish');
+    expect((await caller.waitFor('listeners')).count).toBe(1);
+    const agent = await openDemo({ role: 'agent', password: PASSWORD, room });
+    await agent.waitFor('ready');
+
+    // English side: the translation of the caller only.
+    caller.media('hola');
+    await waitFor(() =>
+      listener.audio.some(
+        (a) => a.text === 'EN<-hola' && a.kind === 'translation',
+      ),
+    );
+    expect(listener.audio.some((a) => a.kind === 'original')).toBe(false);
+    await waitFor(() =>
+      listener.events.some(
+        (e) =>
+          e.event === 'transcript' && e.side === 'caller' && e.kind === 'said',
+      ),
+    );
+
+    // Switch to the caller's side, with the original voice too.
+    listener.prefs({ hear: 'caller', original: true });
+    await sleep(50);
+    listener.audio = [];
+    agent.media('hello');
+    await waitFor(() => listener.audio.some((a) => a.text === 'XX<-hello'));
+    expect(listener.audio).toContainEqual({ kind: 'original', text: 'hello' });
+    caller.media('adios');
+    await waitFor(() => agent.audio.includes('EN<-adios'));
+    await sleep(50);
+    expect(listener.audio.some((a) => a.text.includes('adios'))).toBe(false);
+
+    // A listener can't talk into the demo.
+    const before = agent.audio.length;
+    listener.prefs({ event: 'media', media: { payload: 'aGk=' } });
+    await sleep(100);
+    expect(agent.audio.length).toBe(before);
+
+    // When the demo ends, the listener stays connected for the next one.
+    agent.close();
+    await waitFor(() => caller.closed);
+    await listener.waitFor('idle', 2);
+    expect(listener.closed).toBe(false);
+    listener.close();
+  });
+
+  it('hears nothing from demos started with another code, or without one', async () => {
+    const listener = await listen({ listen: 'some-other-code-0123456789' });
+    await listener.waitFor('idle');
+    const { caller, agent } = await startPair();
+    caller.media('hola');
+    await waitFor(() => agent.audio.includes('EN<-hola'));
+    await sleep(50);
+    expect(listener.audio).toEqual([]);
+    expect(listener.events.some((e) => e.event === 'live')).toBe(false);
+    agent.close();
+    await waitFor(() => caller.closed);
+    listener.close();
+  });
+
+  it('rejects a malformed code and serves the listening page', async () => {
+    const listener = await listen({ listen: 'short' });
+    expect((await listener.waitFor('error')).message).toMatch(/not valid/);
+    await waitFor(() => listener.closed);
+
+    const page = await fetch(`${base}/listen`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Listen to the live translation');
+  });
+});
+
 describe('config', () => {
   it('starts with just OPENAI_API_KEY and DEMO_PASSWORD (the demo .env)', async () => {
     const saved = { ...process.env };

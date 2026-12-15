@@ -46,6 +46,16 @@ person. So the server bridges them with the same `AudioInterceptor` as a real ca
 password is checked on each websocket (5 wrong tries locks the IP out for 15 minutes).
 At most 2 demos run at once, and each ends after 15 minutes.
 
+**Listening link.** The demo page shows a link (`/listen#<code>`) that lets other people
+hear the translation live in their own browser, with the transcript, without the password
+and without being able to talk. They pick English or the caller's language, and can add
+the original voice quietly. The code is random (128 bits), kept in the presenter's
+browser, and sent with each demo the presenter starts, so the link stays the same across
+restarts and listeners stay connected between demos. At most 25 listeners at once, each
+for up to 3 hours. To share the link outside your computer, open the demo through a public
+https address, for example a Cloudflare quick tunnel
+(`cloudflared tunnel --url http://localhost:5050`); see [docs/SETUP.md](docs/SETUP.md).
+
 ## What changed from the upstream sample
 
 | | Upstream | This version |
