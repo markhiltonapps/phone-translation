@@ -43,6 +43,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `POST /demo/sample` (password-checked): sample caller / English reply voices for the demo page, made with OpenAI text-to-speech (`OPENAI_TTS_MODEL`, `OPENAI_SPEECH_URL`) and cached in memory. The page feeds them to the translator in place of the mic and shows a direction banner.
 - Demo and listen pages play voices through a gain boost (`demoLoudness` / `listenLoudness` in localStorage, default 3x) and a DynamicsCompressor limiter, because shared-screen audio is quiet.
 - Demo "Text only" toggle (button or M key): mutes the translated-voice gain node (samples/original still play) and shows a large live caption of the newest translated text.
+- Demo delay readout (`#delay`): time from a sentence starting (voice after a 1.2 s pause, by frame RMS) to the first translated sound after a 0.4 s gap, on the audio clock; floored to 0.1 s, with the average.
 - `public/listen.html` + `/demo/listen` websocket: listen-only link (`/listen#<code>`) for the demo. The presenter page sends a random code with each demo; listeners with that code get the translated audio (and optionally the original), transcripts, and live/idle status. No password, no talking; at most 25 listeners.
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).

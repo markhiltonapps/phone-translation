@@ -63,6 +63,10 @@ shows the translation as big live text under the banner instead. The original vo
 plays, so people hear the Spanish and watch the English appear. Switch any time, even
 mid-sentence.
 
+**Delay readout.** Under the loudness slider, the page shows how long after a sentence
+started the translated voice started (for example "⏱ English started 1.8 s after the
+Spanish"), rounded down to a tenth of a second, plus the average for the demo.
+
 **Listening link.** The demo page shows a link (`/listen#<code>`) that lets other people
 hear the translation live in their own browser, with the transcript, without the password
 and without being able to talk. They pick English or the caller's language, and can add

@@ -55,6 +55,8 @@
   #voiceToggle { white-space:nowrap; padding:8px 14px; font-weight:600; }
   #voiceToggle[aria-pressed="false"] { background:#fff3e0; border-color:#f5a524; color:#8a5300; }
   body.textOnly .msg { max-width:92%; }
+  .delay { text-align:center; font-weight:700; font-size:1.15rem; margin:0 0 16px; }
+  .delay small { display:block; color:var(--muted); font-weight:500; font-size:.9rem; }
   .caption { display:none; border-radius:14px; padding:14px 18px; margin-bottom:16px; background:#fff; border:3px solid var(--line); }
   body.textOnly .caption { display:block; }
   .caption.caller { border-color:var(--caller); }
@@ -99,6 +101,7 @@
     </div>
     <div id="direction" class="direction" aria-live="polite">Ready</div>
     <div class="loud"><button id="voiceToggle" aria-pressed="true" title="Shortcut: M">🔊 Translated voice: On</button><label for="loudness">Translated voice loudness <span id="loudVal">300%</span></label><input id="loudness" type="range" min="1" max="5" step="0.25" value="3"></div>
+    <p id="delay" class="delay" aria-live="polite" hidden></p>
     <div id="caption" class="caption"><small id="captionLabel">Translated text appears here</small><div id="captionText"></div></div>
     <div class="sides">
       <div class="side">
@@ -250,10 +253,68 @@ function onMic(samples) {
         if (!sample.frames.length) finishSample();
       }
       for (const role of ['caller', 'agent']) sendFrame(role, role === to ? voice : SILENCE);
+      if (to) noteSpoken(to, voice);
     }
   }
   const drop = Math.floor(readPos);
   inBuf = inBuf.slice(drop); readPos -= drop;
+}
+
+// ---- delay readout: speaker starts a sentence -> translated voice starts ----
+// A sentence starts when a side's voice comes back after a 1.2 s pause. It is
+// matched to the first translated sound that follows a gap in the translation,
+// so the tail of the previous sentence doesn't count. Times use the audio
+// clock: when the frame was sent, and when the translation is due to play.
+const VOICE_RMS = 0.03, PAUSE_S = 1.2, GAP_S = 0.4, GIVE_UP_S = 10;
+const speech = { caller: { lastVoice: -1e9, startAt: null }, agent: { lastVoice: -1e9, startAt: null } };
+const lastHeard = { caller: -1e9, agent: -1e9 }; // end of the last translated sound, per socket
+const delays = [];
+function resetDelays() {
+  for (const sp of Object.values(speech)) { sp.lastVoice = -1e9; sp.startAt = null; }
+  lastHeard.caller = -1e9; lastHeard.agent = -1e9;
+  delays.length = 0;
+  $('delay').hidden = true;
+}
+function noteSpoken(role, bytes) {
+  let sum = 0;
+  for (const b of bytes) { const v = ulawToLinear(b) / 32768; sum += v * v; }
+  if (Math.sqrt(sum / bytes.length) < VOICE_RMS) return;
+  const frameStart = ctx.currentTime - 0.02;
+  const sp = speech[role];
+  if (sp.startAt === null && frameStart - sp.lastVoice > PAUSE_S) sp.startAt = frameStart;
+  sp.lastVoice = frameStart + 0.02;
+}
+function noteTranslated(role, bytes, playAt) {
+  let first = -1, last = -1;
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (Math.abs(ulawToLinear(bytes[i])) > 1600) { if (first < 0) first = i; last = i; }
+  }
+  if (first < 0) return;
+  const soundAt = playAt + first / 8000;
+  const afterGap = soundAt - lastHeard[role] > GAP_S;
+  lastHeard[role] = playAt + last / 8000;
+  const from = role === 'caller' ? 'agent' : 'caller'; // this socket gets the other side's words
+  const sp = speech[from];
+  if (sp.startAt === null || !afterGap) return;
+  const d = soundAt - sp.startAt;
+  sp.startAt = null;
+  if (d <= 0 || d > GIVE_UP_S) return;
+  delays.push(d);
+  showDelay(from, d);
+}
+const down = (sec) => (Math.floor(sec * 10) / 10).toFixed(1); // round down to 0.1 s
+function showDelay(from, d) {
+  const lang = document.querySelector('.langName').textContent;
+  const [said, heard] = from === 'caller' ? [lang, 'English'] : ['English', lang];
+  const avg = delays.reduce((a, b) => a + b, 0) / delays.length;
+  $('delay').innerHTML = '';
+  $('delay').append(`⏱ ${heard} started ${down(d)} s after the ${said}`);
+  if (delays.length > 1) {
+    const small = document.createElement('small');
+    small.textContent = `Average ${down(avg)} s over ${delays.length} sentences`;
+    $('delay').append(small);
+  }
+  $('delay').hidden = false;
 }
 
 function playUlaw(role, bytes) {
@@ -264,6 +325,7 @@ function playUlaw(role, bytes) {
   src.buffer = buf; src.connect(voiceOut);
   const q = play[role];
   q.next = Math.max(q.next, ctx.currentTime + 0.05);
+  noteTranslated(role, bytes, q.next);
   src.start(q.next);
   q.next += buf.duration;
   q.nodes.push(src);
@@ -539,6 +601,7 @@ async function start() {
   $('log').textContent = '';
   ended = false;
   endReason = '';
+  resetDelays();
   setStatus('Connecting…');
 
   const room = randomId();

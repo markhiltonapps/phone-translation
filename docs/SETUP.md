@@ -100,6 +100,8 @@ key** (Part 1 below).
    other side has trouble hearing, raise **Translated voice loudness** under the banner.
    To let them hear the Spanish and read the English instead, click **🔊 Translated voice**
    (or press M). It switches to **Text only** and shows the English in big letters.
+   The **⏱** line under the slider shows how many seconds the translation started after
+   each sentence, and the average.
 9. Hold **Hold to speak English** and answer. You hear the Spanish (or Hindi) the
    caller would hear.
 
