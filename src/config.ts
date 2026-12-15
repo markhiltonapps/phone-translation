@@ -102,6 +102,20 @@ const configPlugin: FastifyPluginAsync = async (server) => {
     if (process.env[key] === '') delete process.env[key];
   }
 
+  // In .env, an unquoted # starts a comment, so "abc#defghijk" is read as
+  // "abc". Say so, rather than only "fewer than 8 characters".
+  for (const key of ['DEMO_PASSWORD', 'AGENT_PASSWORD'] as const) {
+    const value = process.env[key];
+    if (value !== undefined && value.length < 8) {
+      throw new Error(
+        `${key} must be at least 8 characters, but it was read as ` +
+          `${value.length}. If it contains #, everything from the # on is ` +
+          `ignored unless you put the password in double quotes, ` +
+          `like ${key}="abc#defghijk".`,
+      );
+    }
+  }
+
   const validate = ajv.compile(ConfigSchema);
   const valid = validate(process.env);
   if (!valid) {

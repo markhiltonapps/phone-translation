@@ -285,6 +285,19 @@ describe('config', () => {
     process.env = saved;
   });
 
+  it('explains a password cut short by # in .env', async () => {
+    const saved = { ...process.env };
+    const dotenv = await import('dotenv');
+    process.env.DEMO_PASSWORD = dotenv.parse(
+      'DEMO_PASSWORD=abc#defghijk\n',
+    ).DEMO_PASSWORD;
+    const { default: configPlugin } = await import('@/config');
+    await expect(fastify().register(configPlugin).ready()).rejects.toThrow(
+      /read as 3.*double quotes/,
+    );
+    process.env = saved;
+  });
+
   it('refuses to start with nothing to run', async () => {
     const saved = { ...process.env };
     delete process.env.DEMO_PASSWORD;

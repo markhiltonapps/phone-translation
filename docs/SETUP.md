@@ -71,6 +71,9 @@ key** (Part 1 below).
    DEMO_PASSWORD=pick-a-password
    ```
 
+   If your password has a `#` in it, put it in double quotes
+   (`DEMO_PASSWORD="abc#defghijk"`). Otherwise everything from the `#` on is ignored.
+
    Don't copy `.env.sample` for the demo. Its placeholder Twilio values would make the
    app try to start phone calling too.
 
