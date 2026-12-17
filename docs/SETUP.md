@@ -193,6 +193,23 @@ translated call rings you.
 
 You'll connect the number to the app in Part 5, once the app is running.
 
+### 3a. Stop "Spam Likely" labels (do this before calling leads)
+
+A brand-new number often shows up as "Spam Likely" or "Potential Spam", because the
+carriers' spam filters don't trust it yet. Approval usually takes a few days, so start early.
+
+1. In the Twilio console, search for **Trust Hub** and create a **Business Profile** (your
+   company's legal name, address, EIN and an authorized contact). Wait for approval.
+2. In Trust Hub, turn on:
+   - **SHAKEN/STIR**: signs your calls as verified, so carriers see your caller ID is real.
+   - **Voice Integrity**: registers the number with the carriers' spam filters (T-Mobile,
+     AT&T, Verizon).
+   - **CNAM**: shows your business name instead of just the number.
+3. Also register the number, free, at freecallerregistry.com. It covers AT&T, T-Mobile and
+   Verizon.
+4. Use the number gently at first: avoid many short calls in a row, and keep calls to people
+   who expect them. High volume of short calls is what gets numbers flagged.
+
 ## Part 4: Run the app and get a public address (15 minutes)
 
 Twilio has to reach the app over the internet. The simplest way, from your own computer,
@@ -478,6 +495,7 @@ always-on use, deploy to a host such as Railway, Render, or Fly:
 | The demo page says "Wrong demo password" or the app says the password was "read as" fewer characters | A `#` in the password starts a comment in `.env`. Put the password in double quotes. |
 | The translator replies to the caller instead of translating | Only happens in `turns` mode (a general voice model). Use the default `live` mode, or tighten `src/prompts.ts`. |
 | Silence when someone speaks English to the English side (live mode) | The live model doesn't repeat speech that's already in the listener's language. Set `FORWARD_AUDIO_BEFORE_TRANSLATION=true` to also pass the original audio. |
+| Your calls show as "Spam Likely" | A new number isn't trusted yet. Register it (Part 3a). |
 | The `/agent` page says "Browser answering is off" | `FORWARD_TO` is still a phone number. Set `FORWARD_TO=client:owner` and restart. |
 | The `/agent` page says "Too many attempts" | Five wrong passwords locked that IP for 15 minutes. Wait, or restart the app to clear it. |
 | The browser can't use the microphone | The page must be opened over `https://`, not `http://`. Check the browser's site permissions. |
