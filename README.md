@@ -193,6 +193,23 @@ See [docs/SETUP.md](docs/SETUP.md#part-8-ringcx-contact-center) for the RingCX a
 
 Set `OPENAI_TRANSLATION_MODE=turns` in `.env` to switch back.
 
+### Google Gemini (`TRANSLATION_ENGINE=gemini`)
+
+Set `TRANSLATION_ENGINE=gemini` and `GEMINI_API_KEY` to translate with Google's
+`gemini-4-live-translate` instead (`src/services/GeminiTranslator.ts`). Like OpenAI's live
+mode it translates continuously while the speaker talks; Google says it starts in under
+two seconds. By default the translated voice copies the speaker's tone, pace and pitch;
+set `GEMINI_VOICE` (e.g. `Kore`) for one preset voice. Phone audio goes up as 16 kHz PCM16
+in 100 ms chunks; translation comes back as 24 kHz PCM16. A session lasts at most 60
+minutes: when Google warns, a new session takes over without dropping the call.
+OpenAI is still used for the "translator on" announcement and the demo's sample voices,
+so keep `OPENAI_API_KEY`. Use a key with billing on: on Google's free tier the audio may be
+used to improve Google's products.
+
+Cost: about $0.037 per minute per direction (Google bills 25 audio tokens a second, at
+$3.50 per million input and $21 per million output tokens), against about $0.034 for
+OpenAI's live mode.
+
 Live mode streams both directions continuously, like a phone line, including silence.
 OpenAI notes that it may not translate speech already in the listener's language, so if
 the caller says something in English you may hear nothing. Set
@@ -233,6 +250,10 @@ Live mode isn't available on OpenAI's free usage tier.
 | `DEMO_MAX_MINUTES` | `60` | A demo stops by itself after this many minutes (1–240), so a forgotten tab stops costing money |
 | `OPENAI_TRANSLATION_MODE` | `live` | `live`: translate while the speaker talks. `turns`: translate after each pause |
 | `OPENAI_TRANSLATE_MODEL` | `gpt-realtime-translate` | Live mode model |
+| `TRANSLATION_ENGINE` | `openai` | `gemini` translates with Google's `gemini-4-live-translate` instead |
+| `GEMINI_API_KEY` | (none) | Google AI Studio key, billing on. Required with `TRANSLATION_ENGINE=gemini` |
+| `GEMINI_VOICE` | (none) | One preset voice for translated speech. Unset: copies each speaker's voice |
+| `GEMINI_TRANSLATE_MODEL` | `gemini-4-live-translate` | Gemini model |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1` | Turns mode model |
 | `OPENAI_VOICE` | `marin` | Voice for translated speech (turns mode) |
 | `TWILIO_VALIDATE_SIGNATURES` | `true` | Only disable for local curl experiments |

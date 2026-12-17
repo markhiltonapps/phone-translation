@@ -38,22 +38,26 @@ const ULAW_TO_LINEAR = Int16Array.from({ length: 256 }, (_, i) =>
 );
 
 /**
- * 8 kHz µ-law -> 24 kHz PCM16 (little-endian), by linear interpolation.
+ * 8 kHz µ-law -> 24 kHz PCM16 (little-endian), by linear interpolation; or
+ * 16 kHz with `factor` 2 (Gemini's input rate).
  * Keeps the last sample between chunks so chunk edges don't click.
  */
 export class Upsampler {
   #last = 0;
 
+  public constructor(private readonly factor = 3) {}
+
   public process(ulaw: Buffer): Buffer {
-    const out = Buffer.alloc(ulaw.length * 3 * 2);
+    const { factor } = this;
+    const out = Buffer.alloc(ulaw.length * factor * 2);
     let o = 0;
     for (let i = 0; i < ulaw.length; i += 1) {
       const next = ULAW_TO_LINEAR[ulaw[i]];
       const prev = this.#last;
-      // Outputs land on whole 24 kHz positions (prev, 1/3, 2/3), so the
+      // Outputs land on whole output-rate positions (prev, 1/3, 2/3), so the
       // stream runs one 8 kHz sample behind and lines up with Downsampler.
-      for (let k = 0; k < 3; k += 1) {
-        out.writeInt16LE(Math.round(prev + ((next - prev) * k) / 3), o);
+      for (let k = 0; k < factor; k += 1) {
+        out.writeInt16LE(Math.round(prev + ((next - prev) * k) / factor), o);
         o += 2;
       }
       this.#last = next;

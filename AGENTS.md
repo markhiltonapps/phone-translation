@@ -41,6 +41,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `src/routes/agent-call.ts`: your leg (cell or /agent) (`/agent-answer`, `/agent-accepted`, `/agent-status`).
 - `src/routes/intercept.ts`: Media Stream websocket for every leg (caller, you, rep, lead); dials FORWARD_TO or the lead; keypad `*N` switches language.
 - `src/services/AudioInterceptor.ts`: per-call bridge and the two OpenAI sessions, one per direction. `OPENAI_TRANSLATION_MODE=live` (default) uses `gpt-realtime-translate` on `/v1/realtime/translations` (continuous, 24 kHz PCM16, no prompts); `turns` uses `gpt-realtime-2.1` on `/v1/realtime` with `src/prompts.ts` and server VAD.
+- `src/services/GeminiTranslator.ts`: `TRANSLATION_ENGINE=gemini` instead of OpenAI: Google's `gemini-4-live-translate` on the Gemini Live API, one session per direction. 16 kHz PCM16 up in 100 ms chunks (held until `setupComplete`), 24 kHz PCM16 back. Key in the `x-goog-api-key` header. On `goAway` (60-minute limit) a new session takes over once ready; the old one gets `audioStreamEnd` and 5 s to finish. OpenAI still makes the "translator on" announcement.
 - `src/services/Playout.ts`: tracks audio queued at Twilio per outgoing stream. The live translator sends silence nonstop, so anything queued early (the "translator on" announcement, a burst) would delay the rest of the call; silent frames are dropped while more than 100 ms is queued.
 - `src/services/audio.ts`: µ-law codec and 8 kHz <-> 24 kHz resamplers (with a low-pass filter on the way down) for live mode.
 - `src/services/twilio.ts`: Twilio client, signature validation, shared TwiML.
@@ -57,7 +58,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `public/listen.html` + `/demo/listen` websocket: listen-only link (`/listen#<code>`) for the demo. The presenter page sends a random code with each demo; listeners with that code get the translated audio (and optionally the original), transcripts, and live/idle status. No password, no talking; at most 25 listeners.
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).
-- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `contact-center.test.ts` (RingCX-style routing), `demo.test.ts` (demo-only mode), `panel.test.ts` (rep panel), `delay-meter.test.ts` (panel delay readout), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
+- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `contact-center.test.ts` (RingCX-style routing), `demo.test.ts` (demo-only mode), `panel.test.ts` (rep panel), `delay-meter.test.ts` (panel delay readout), `live-translation.test.ts` (live engine), `gemini.test.ts` (Gemini engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
 
 ## Agent boundaries
 

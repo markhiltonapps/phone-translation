@@ -4,6 +4,7 @@ import WebSocket from 'ws';
 import StreamSocket, { MediaBaseAudioMessage } from '@/services/StreamSocket';
 import { Downsampler, Upsampler, ringbackFrames } from '@/services/audio';
 import DelayMeter from '@/services/DelayMeter';
+import GeminiTranslator from '@/services/GeminiTranslator';
 import Playout from '@/services/Playout';
 import { Config } from '@/config';
 import { CallerLanguage, ENGLISH_LINE } from '@/languages';
@@ -141,6 +142,11 @@ export default class AudioInterceptor {
   #agentOpenAISocket?: WebSocket;
 
   #agentFirstAudioTime?: number;
+
+  /** TRANSLATION_ENGINE=gemini: Google's translator, one per direction. */
+  #callerGemini?: GeminiTranslator;
+
+  #agentGemini?: GeminiTranslator;
 
   /** Live mode: phone audio (8 kHz µ-law) -> 24 kHz PCM16, per side. */
   #callerUpsampler = new Upsampler();
@@ -314,6 +320,10 @@ export default class AudioInterceptor {
     this.#agentMeter?.dispose();
     this.#callerMeter = undefined;
     this.#agentMeter = undefined;
+    this.#callerGemini?.close();
+    this.#agentGemini?.close();
+    this.#callerGemini = undefined;
+    this.#agentGemini = undefined;
     const sockets = [this.#callerOpenAISocket, this.#agentOpenAISocket];
     this.#callerOpenAISocket = undefined;
     this.#agentOpenAISocket = undefined;
@@ -393,6 +403,10 @@ export default class AudioInterceptor {
     this.#agentFirstAudioTime ??= now;
     if (now - this.#agentFirstAudioTime >= this.#agentLeadInMs) {
       this.#agentMeter?.input(Buffer.from(message.media.payload, 'base64'));
+      if (this.#agentGemini) {
+        this.#agentGemini.append(Buffer.from(message.media.payload, 'base64'));
+        return;
+      }
       this.appendAudio(
         this.#agentOpenAISocket,
         message.media.payload,
@@ -410,6 +424,10 @@ export default class AudioInterceptor {
       this.#agentSocket?.send([message.media.payload]);
     }
     this.#callerMeter?.input(Buffer.from(message.media.payload, 'base64'));
+    if (this.#callerGemini) {
+      this.#callerGemini.append(Buffer.from(message.media.payload, 'base64'));
+      return;
+    }
     this.appendAudio(
       this.#callerOpenAISocket,
       message.media.payload,
@@ -461,6 +479,16 @@ export default class AudioInterceptor {
     const toCaller = (delta: string) =>
       relay(this.#callerSocket, this.#callerPlayout, agentMeter, delta);
 
+    if (this.config.TRANSLATION_ENGINE === 'gemini') {
+      this.#callerGemini = this.openGeminiTranslator('caller', 'en', toAgent);
+      this.#agentGemini = this.openGeminiTranslator(
+        'agent',
+        language.code,
+        toCaller,
+      );
+      return;
+    }
+
     if (this.config.OPENAI_TRANSLATION_MODE === 'live') {
       this.#callerOpenAISocket = this.openLiveTranslator(
         'caller',
@@ -493,6 +521,28 @@ export default class AudioInterceptor {
       this.#agentMessages,
       toCaller,
     );
+  }
+
+  /** TRANSLATION_ENGINE=gemini: Google's live translator for one direction. */
+  private openGeminiTranslator(
+    label: 'caller' | 'agent',
+    targetLanguage: string,
+    onAudio: (base64Ulaw: string) => void,
+  ) {
+    const downsampler = new Downsampler(); // 24 kHz PCM -> phone audio
+    return new GeminiTranslator({
+      config: this.config,
+      logger: this.logger,
+      label,
+      targetLanguage,
+      onAudio: (pcm) => {
+        const ulaw = downsampler.process(pcm);
+        if (ulaw.length) onAudio(ulaw.toString('base64'));
+      },
+      // Transcripts are call content: never logged above trace.
+      onTranscript: (kind, text) => this.transcript(label, kind, text, true),
+      onError: (message) => this.reportError(label, message),
+    });
   }
 
   /**

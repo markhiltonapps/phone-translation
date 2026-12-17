@@ -103,6 +103,26 @@ const ConfigSchema = Type.Strict(
     DEMO_PASSWORD: Type.Optional(Type.String({ minLength: 8 })),
     // A demo stops by itself after this many minutes (1-240), so a forgotten tab stops costing money.
     DEMO_MAX_MINUTES: Type.String({ default: '60', pattern: '^[0-9]{1,3}$' }),
+    // Which service translates: openai (default) or gemini (Google's
+    // gemini-4-live-translate). OpenAI is still used for the "translator on"
+    // announcement and the demo's sample voices either way.
+    TRANSLATION_ENGINE: Type.Union(
+      [Type.Literal('openai'), Type.Literal('gemini')],
+      { default: 'openai' },
+    ),
+    // Google AI Studio API key, with billing on (the free tier lets Google
+    // use the audio to improve its products). Required for TRANSLATION_ENGINE=gemini.
+    GEMINI_API_KEY: Type.Optional(Type.String({ minLength: 1 })),
+    GEMINI_LIVE_URL: Type.String({
+      default:
+        'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',
+    }),
+    GEMINI_TRANSLATE_MODEL: Type.String({ default: 'gemini-4-live-translate' }),
+    // A preset voice (e.g. Kore) for all translated speech. Unset: the
+    // translation copies each speaker's own tone, pace and pitch.
+    GEMINI_VOICE: Type.Optional(
+      Type.String({ pattern: '^[A-Za-z0-9_-]{1,64}$' }),
+    ),
     OPENAI_API_KEY: Type.String({ minLength: 1 }),
     OPENAI_REALTIME_URL: Type.String({
       default: 'wss://api.openai.com/v1/realtime',
@@ -213,6 +233,12 @@ const configPlugin: FastifyPluginAsync = async (server) => {
   }
 
   const config = process.env as Config;
+  if (config.TRANSLATION_ENGINE === 'gemini' && !config.GEMINI_API_KEY) {
+    throw new Error(
+      'TRANSLATION_ENGINE=gemini needs GEMINI_API_KEY (a Google AI Studio ' +
+        'API key, with billing on).',
+    );
+  }
   const missingPhone = PHONE_KEYS.filter((k) => !config[k]);
   if (missingPhone.length === PHONE_KEYS.length) {
     if (!config.DEMO_PASSWORD) {

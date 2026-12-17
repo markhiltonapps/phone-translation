@@ -162,6 +162,20 @@ the Twilio values; you can keep `DEMO_PASSWORD` in it, and `/demo` keeps working
 5. Recommended: under **Settings → Limits** (or **Billing → Usage limits**), set a monthly
    budget so a runaway call can't surprise you.
 
+### 1a. Optional: Google Gemini key (to try Google's translator)
+
+Only needed for `TRANSLATION_ENGINE=gemini`. Keep the OpenAI key either way: it still makes
+the "translator on" announcement.
+
+1. Go to https://aistudio.google.com and sign in with a Google account.
+2. Click **Get API key → Create API key**, and pick (or create) a Google Cloud project.
+3. **Turn on billing** for that project (AI Studio shows **Set up billing** next to the
+   key). On the free tier, Google may use the call audio to improve its products, which
+   isn't acceptable for customer calls.
+4. Copy the key. In Railway (or `.env`), set `GEMINI_API_KEY` to it and
+   `TRANSLATION_ENGINE=gemini`. To go back to OpenAI, set `TRANSLATION_ENGINE=openai`.
+5. Recommended: set a budget alert on the Google Cloud project's billing.
+
 ## Part 2: Twilio account, upgrade, and main credentials (10 minutes)
 
 1. Sign up at https://www.twilio.com/try-twilio and verify your email and your phone.

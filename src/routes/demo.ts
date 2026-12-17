@@ -377,7 +377,11 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       interceptor.start();
       const ready = {
         event: 'ready',
-        mode: server.config.OPENAI_TRANSLATION_MODE,
+        // Gemini translates continuously, like OpenAI's live mode.
+        mode:
+          server.config.TRANSLATION_ENGINE === 'gemini'
+            ? 'live'
+            : server.config.OPENAI_TRANSLATION_MODE,
         limitMinutes,
       };
       tell(ready);
