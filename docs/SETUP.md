@@ -406,6 +406,53 @@ Things to check with their admin: their RingCX plan includes the extra minutes (
 translated call is transferred out and called back in), and that recordings of the agent's
 side (all English) are enough for them.
 
+## Part 9: Rep panel (call leads, translate on a tap)
+
+The rep panel at `/panel` is for reps who call out. Calls start in plain English. When
+the lead would rather speak Spanish (or Mandarin, Russian, Hindi), the rep taps that
+language and the call is translated both ways from then on. The same panel also takes
+incoming calls.
+
+**Needs:** Part 7 done, with `FORWARD_TO=client:owner` and `AGENT_PASSWORD` set. Nothing
+new in Twilio: outbound calls go through the same TwiML App.
+
+Optional settings:
+
+```ini
+# The number leads see. Default: TWILIO_NUMBER.
+PANEL_CALLER_ID=+1XXXXXXXXXX
+# Reps may only call numbers starting with these. Default +1 (US and Canada).
+PANEL_DIAL_PREFIXES=+1
+# Incoming calls that should start in English (the rep switches if needed):
+NUMBER_LANGUAGES=+1XXXXXXXXXX=english
+# One per rep on a call at the same time.
+MAX_CONCURRENT_CALLS=3
+```
+
+Restart the app after changing `.env`.
+
+### 9a. Try it: call a friend who speaks another language
+
+This is also the best live demo: real phones, no RingCentral involved.
+
+1. On your computer, open `https://your-name.ngrok-free.dev/panel`. Enter
+   `AGENT_PASSWORD`, click **Go online**, and allow the microphone. Use headphones, so
+   the translated voice doesn't feed back into your microphone.
+2. Type your friend's cell number and click **Call**. You hear a ring tone; their phone
+   shows your Twilio number.
+3. Talk in English for a moment: it's a normal call.
+4. Ask them to answer in Spanish, then click **Español**. They hear "Su traductor está
+   activado. Ya puede hablar en español." From then on they hear only Spanish, you hear
+   only English, and the captions show the conversation in English.
+5. Click **English** to switch translation off again, then **Hang up**.
+
+To show it to an audience, share the panel window (the captions are large enough to read)
+and play your computer's audio, so they hear both your voice and the translated reply.
+
+If the call fails right away, check that your Twilio account is upgraded (Part 2) and that
+Voice Geographic Permissions allow the country you're calling (Console → Voice →
+Settings → Geo permissions).
+
 ## Going live
 
 Running on your laptop is fine for testing, but calls stop when the laptop sleeps. For

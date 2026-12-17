@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { phoneEnabled } from '@/config';
+import { panelEnabled, phoneEnabled } from '@/config';
 import livenessProbe from './live';
 import readinessProbe from './ready';
 import incomingCall from './incoming-call';
@@ -8,6 +8,7 @@ import agentCall from './agent-call';
 import interceptWS from './intercept';
 import web from './web';
 import demo from './demo';
+import panel from './panel';
 
 export default async function routes(server: FastifyInstance) {
   server.register(livenessProbe);
@@ -19,6 +20,8 @@ export default async function routes(server: FastifyInstance) {
     server.register(agentCall);
     server.register(interceptWS);
     server.register(web);
+    // Rep panel: calls out and in, English until the rep taps a language.
+    if (panelEnabled(server.config)) server.register(panel);
   } else {
     // Demo only: send the home page to the demo.
     server.get('/', async (_req, reply) => reply.redirect('/demo'));

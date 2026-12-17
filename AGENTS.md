@@ -17,6 +17,11 @@ Realtime sessions translate live in both directions. Flex, TaskRouter and Studio
 6. `POST /agent-status` (cell leg ended): if it never bridged, the caller hears "nobody available" in their language.
 7. Either side hanging up closes both legs. If the caller hangs up while the cell is ringing, the cell call is cancelled.
 
+Rep panel (`/panel`, needs `FORWARD_TO=client:<name>` + `AGENT_PASSWORD`): calls start in plain English (audio passes through, no OpenAI session) and the rep switches translation on, between languages, or off mid-call (`AudioInterceptor.setLanguage`), from the panel or with keypad `*1`-`*4` / `*0`.
+- Outbound: panel `device.connect({dialTo})` -> `POST /incoming-call` (only `From=client:<name>`, number must match `PANEL_DIAL_PREFIXES`) -> `PendingCalls.addRep` -> `<Stream direction=rep>` -> `/intercept` rings the lead (REST) with a ring tone to the rep -> `POST /panel/lead-answer` -> `<Stream direction=lead>` bridges. `POST /panel/lead-status` tells the rep "No answer" if it never connected.
+- Inbound: the existing flow rings the panel; a `NUMBER_LANGUAGES` line marked `=english` (`ENGLISH_LINE`) starts untranslated.
+- `/panel/ws` (password on the first message) gets call state, English captions, and today's translated minutes from `PanelHub`.
+
 ## Commands
 
 ```bash
@@ -29,16 +34,18 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 
 ## Project structure
 
-- `src/languages.ts`: menu digits, Twilio <Say> voices, and caller-facing phrases. Add languages here.
+- `src/languages.ts`: menu digits, Twilio <Say> voices, caller-facing phrases (incl. `translatorOn`), panel labels (`native`), and `ENGLISH_LINE`. Add languages here.
 - `src/prompts.ts`: translator instructions for OpenAI.
 - `src/routes/incoming-call.ts`: caller IVR (`/incoming-call`, `/language-selected`).
 - `src/routes/agent-call.ts`: your leg (cell or /agent) (`/agent-answer`, `/agent-accepted`, `/agent-status`).
-- `src/routes/intercept.ts`: Media Stream websocket for both legs; dials FORWARD_TO.
+- `src/routes/intercept.ts`: Media Stream websocket for every leg (caller, you, rep, lead); dials FORWARD_TO or the lead; keypad `*N` switches language.
 - `src/services/AudioInterceptor.ts`: per-call bridge and the two OpenAI sessions, one per direction. `OPENAI_TRANSLATION_MODE=live` (default) uses `gpt-realtime-translate` on `/v1/realtime/translations` (continuous, 24 kHz PCM16, no prompts); `turns` uses `gpt-realtime-2.1` on `/v1/realtime` with `src/prompts.ts` and server VAD.
 - `src/services/audio.ts`: µ-law codec and 8 kHz <-> 24 kHz resamplers (with a low-pass filter on the way down) for live mode.
 - `src/services/twilio.ts`: Twilio client, signature validation, shared TwiML.
 - `src/services/PendingCalls.ts`: CallSids a signed webhook just connected (gate for `/intercept`).
 - `src/routes/web.ts`: pages, Voice SDK file, access tokens, rate limits.
+- `src/routes/panel.ts` + `public/panel.html`: rep panel page, `/panel/ws`, lead-answer/status webhooks. `src/services/PanelHub.ts`: signed-in panels, call state, captions, usage.
+- `src/services/speech.ts`: OpenAI text-to-speech (demo samples; cached "translator on" announcements as 8 kHz µ-law frames).
 - `src/routes/demo.ts` + `public/demo.html`: browser-only demo at `/demo` (no Twilio). The page sends 8 kHz µ-law over two Media-Stream-style websockets, so it reuses `AudioInterceptor`. Needs only `OPENAI_API_KEY` + `DEMO_PASSWORD`; without Twilio settings, only the demo routes are registered (`routes/index.ts`).
 - `POST /demo/sample` (password-checked): sample caller / English reply voices for the demo page, made with OpenAI text-to-speech (`OPENAI_TTS_MODEL`, `OPENAI_SPEECH_URL`) and cached in memory. The page feeds them to the translator in place of the mic and shows a direction banner.
 - Demo and listen pages play voices through a gain boost (`demoLoudness` / `listenLoudness` in localStorage, default 3x) and a DynamicsCompressor limiter, because shared-screen audio is quiet.
@@ -48,7 +55,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `public/listen.html` + `/demo/listen` websocket: listen-only link (`/listen#<code>`) for the demo. The presenter page sends a random code with each demo; listeners with that code get the translated audio (and optionally the original), transcripts, and live/idle status. No password, no talking; at most 25 listeners.
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).
-- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `contact-center.test.ts` (RingCX-style routing), `demo.test.ts` (demo-only mode), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
+- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `contact-center.test.ts` (RingCX-style routing), `demo.test.ts` (demo-only mode), `panel.test.ts` (rep panel), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
 
 ## Agent boundaries
 

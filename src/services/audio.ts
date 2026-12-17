@@ -133,3 +133,30 @@ export class Downsampler {
     return Buffer.from(out);
   }
 }
+
+let ringback: string[] | undefined;
+
+/**
+ * A North American ring tone (440 Hz + 480 Hz, 2 seconds) as 20 ms base64
+ * µ-law frames, for the rep to hear while a lead's phone rings.
+ */
+export const ringbackFrames = () => {
+  if (!ringback) {
+    const rate = 8000;
+    const samples = Buffer.alloc(rate * 2);
+    for (let i = 0; i < samples.length; i += 1) {
+      const t = i / rate;
+      const fade = Math.min(1, i / 80, (samples.length - i) / 80);
+      const v =
+        3000 *
+        fade *
+        (Math.sin(2 * Math.PI * 440 * t) + Math.sin(2 * Math.PI * 480 * t));
+      samples[i] = linearToUlaw(v);
+    }
+    ringback = [];
+    for (let i = 0; i < samples.length; i += 160) {
+      ringback.push(samples.subarray(i, i + 160).toString('base64'));
+    }
+  }
+  return ringback;
+};

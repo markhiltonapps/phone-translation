@@ -11,6 +11,7 @@ import type { WebSocket } from 'ws';
 import { byKey } from '@/languages';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import RateLimiter, { passwordMatches } from '@/services/RateLimiter';
+import { speakPcm } from '@/services/speech';
 import StreamSocket, { StartBaseAudioMessage } from '@/services/StreamSocket';
 
 const PUBLIC = path.resolve(
@@ -141,40 +142,8 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
 
   // Sample voices, made once per server run and kept in memory.
   const samples = new Map<string, Promise<Buffer>>();
-  const speak = async (text: string, voice: string): Promise<Buffer> => {
-    const { OPENAI_TTS_MODEL: model } = server.config;
-    const res = await fetch(server.config.OPENAI_SPEECH_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${server.config.OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        voice,
-        input: text,
-        response_format: 'pcm', // 24 kHz, 16-bit, mono
-        ...(model.startsWith('tts-')
-          ? {}
-          : {
-              instructions: 'Speak naturally, like a person on a phone call.',
-            }),
-      }),
-    });
-    if (!res.ok) {
-      let detail = '';
-      try {
-        const body = (await res.json()) as { error?: { message?: string } };
-        detail = body?.error?.message ?? '';
-      } catch {
-        // not JSON
-      }
-      throw new Error(
-        `OpenAI could not make the sample voice (HTTP ${res.status})${detail ? `: ${detail}` : ''}`,
-      );
-    }
-    return Buffer.from(await res.arrayBuffer());
-  };
+  const speak = (text: string, voice: string) =>
+    speakPcm(server.config, text, voice);
 
   server.post(
     '/demo/sample',

@@ -3,7 +3,7 @@ import { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
 import { Static, Type } from '@fastify/type-provider-typebox';
 
-import { CallerLanguage, byKey } from './languages';
+import { CallerLanguage, ENGLISH_LINE, byKey } from './languages';
 import loadEnvFile from './loadEnv';
 
 export enum NodeEnv {
@@ -82,8 +82,17 @@ const ConfigSchema = Type.Strict(
     TWILIO_API_KEY_SECRET: Type.Optional(Type.String({ minLength: 1 })),
     // TwiML App (AP...) whose Voice URL is https://<PUBLIC_HOST>/incoming-call
     TWILIO_TWIML_APP_SID: Type.Optional(Type.String({ pattern: '^AP' })),
-    // Password for the /agent page. Required when FORWARD_TO is client:...
+    // Password for the /agent and /panel pages. Required when FORWARD_TO is client:...
     AGENT_PASSWORD: Type.Optional(Type.String({ minLength: 8 })),
+    // Rep panel (/panel) outbound calls: the number leads see. Defaults to TWILIO_NUMBER.
+    PANEL_CALLER_ID: Type.Optional(Type.String({ pattern: E164 })),
+    // Rep panel outbound calls may only go to numbers starting with one of
+    // these (comma-separated), so a stolen password can't run up a phone bill
+    // calling premium or overseas numbers. "+1" = US and Canada.
+    PANEL_DIAL_PREFIXES: Type.String({
+      default: '+1',
+      pattern: '^\\+\\d{1,6}(,\\+\\d{1,6})*$',
+    }),
     // Browser call tokens one IP address may get per hour.
     WEB_CALLS_PER_HOUR: Type.String({ default: '10' }),
     // Behind ngrok/Railway/etc. the client IP is in X-Forwarded-For.
@@ -150,11 +159,12 @@ export const numberLanguages = (c: Config) => {
   const map = new Map<string, CallerLanguage>();
   for (const pair of c.NUMBER_LANGUAGES?.split(',') ?? []) {
     const [number, key] = pair.split('=');
-    const lang = byKey(key);
+    const lang = key === ENGLISH_LINE.key ? ENGLISH_LINE : byKey(key);
     if (!lang) {
       throw new Error(
         `NUMBER_LANGUAGES: unknown language "${key}" for ${number}. ` +
-          'Use a key from src/languages.ts: spanish, hindi, chinese or russian.',
+          'Use a key from src/languages.ts (spanish, hindi, chinese or ' +
+          'russian), or english for a line that starts untranslated.',
       );
     }
     map.set(number, lang);
@@ -252,6 +262,14 @@ export const webCallingEnabled = (c: Config) =>
 /** "client:owner" -> "owner"; undefined when calls ring a phone. */
 export const agentIdentity = (c: PhoneConfig) =>
   c.FORWARD_TO.startsWith('client:') ? c.FORWARD_TO.slice(7) : undefined;
+
+/** True when the rep panel (/panel) can run: answering in the browser is set up. */
+export const panelEnabled = (c: PhoneConfig) =>
+  webCallingEnabled(c) && !!agentIdentity(c) && !!c.AGENT_PASSWORD;
+
+/** Prefixes outbound panel calls may dial, e.g. ['+1']. */
+export const dialPrefixes = (c: Config) =>
+  c.PANEL_DIAL_PREFIXES.split(',').filter(Boolean);
 
 declare module 'fastify' {
   interface FastifyInstance {

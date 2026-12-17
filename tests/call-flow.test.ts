@@ -87,7 +87,8 @@ describe('IVR', () => {
     expect(res.text).toContain(`language="${sayLang}"`);
     expect(res.text).toContain('wss://example.test/intercept');
     expect(res.text).toContain('name="direction" value="inbound"');
-    expect(pending().take(`CAivr${digit}`)?.language.name).toBe(name);
+    const call = pending().take(`CAivr${digit}`);
+    expect(call?.kind === 'caller' && call.language.name).toBe(name);
   });
 });
 

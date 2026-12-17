@@ -1,7 +1,13 @@
 import { FastifyPluginAsync } from 'fastify';
 import VoiceResponse from 'twilio/lib/twiml/VoiceResponse';
 
-import { PhoneConfig, numberLanguages } from '@/config';
+import {
+  PhoneConfig,
+  agentIdentity,
+  dialPrefixes,
+  numberLanguages,
+  panelEnabled,
+} from '@/config';
 import { CallerLanguage, MENU_PROMPTS, byDigit, byKey } from '@/languages';
 import AudioInterceptor from '@/services/AudioInterceptor';
 import PendingCalls from '@/services/PendingCalls';
@@ -16,6 +22,20 @@ type TwilioBody = Record<string, string | undefined>;
 type Query = { attempt?: string };
 
 const MAX_MENU_ATTEMPTS = 2;
+const EN = { voice: 'Polly.Joanna', language: 'en-US' } as const;
+
+/**
+ * A typed number -> E.164. "(555) 123-4567" and "1 555 123 4567" become
+ * "+15551234567" (North American numbers may leave out +1). Undefined if it
+ * isn't a phone number.
+ */
+export const normalizeNumber = (typed: string) => {
+  let n = typed.replace(/[\s().-]/g, '');
+  if (/^\d{10}$/.test(n)) n = `+1${n}`;
+  else if (/^1\d{10}$/.test(n)) n = `+${n}`;
+  const e164 = n;
+  return /^\+[1-9]\d{6,14}$/.test(e164) ? e164 : undefined;
+};
 
 /**
  * Caller-facing entry point, for both:
@@ -29,6 +49,53 @@ const incomingCall: FastifyPluginAsync = async (server) => {
   const preHandler = requireTwilioSignature(server);
   const maxCalls = Number(config.MAX_CONCURRENT_CALLS) || 1;
   const languageLines = numberLanguages(config);
+  const repClient = panelEnabled(config)
+    ? `client:${agentIdentity(config)}`
+    : undefined;
+  const prefixes = dialPrefixes(config);
+
+  const activeCalls = () =>
+    server.diContainer.resolve<Map<string, AudioInterceptor>>(
+      'audioInterceptors',
+    ).size + server.diContainer.resolve<PendingCalls>('pendingCalls').size;
+
+  const sayAndHangUp = (text: string) => {
+    const r = new VoiceResponse();
+    r.say(EN, text);
+    r.hangup();
+    return r.toString();
+  };
+
+  /**
+   * The rep panel calling a lead: the rep's leg joins /intercept in plain
+   * English, and /intercept rings the lead. Only the panel's own identity may
+   * call out, and only to numbers that start with PANEL_DIAL_PREFIXES.
+   */
+  const connectRep = (body: TwilioBody) => {
+    if (!repClient || body.From !== repClient) {
+      server.log.warn('Refused an outbound call from %s', body.From);
+      return sayAndHangUp('Calling out is not allowed from here.');
+    }
+    const to = normalizeNumber(body.dialTo ?? '');
+    if (!to || !prefixes.some((p) => to.startsWith(p))) {
+      return sayAndHangUp(
+        'That number cannot be called from the panel. Check the number and try again.',
+      );
+    }
+    if (!body.CallSid || activeCalls() >= maxCalls) {
+      return sayAndHangUp(
+        'Too many calls are in progress. Try again in a minute.',
+      );
+    }
+    server.diContainer
+      .resolve<PendingCalls>('pendingCalls')
+      .addRep(body.CallSid, to, body.From);
+    const r = new VoiceResponse();
+    r.connect()
+      .stream({ name: 'rep', url: `wss://${config.PUBLIC_HOST}/intercept` })
+      .parameter({ name: 'direction', value: 'rep' });
+    return r.toString();
+  };
 
   /** TwiML that holds the caller on a Media Stream; /intercept rings you. */
   const connectCaller = (
@@ -37,10 +104,7 @@ const incomingCall: FastifyPluginAsync = async (server) => {
     from: string,
   ) => {
     const pending = server.diContainer.resolve<PendingCalls>('pendingCalls');
-    const active =
-      server.diContainer.resolve<Map<string, AudioInterceptor>>(
-        'audioInterceptors',
-      ).size + pending.size;
+    const active = activeCalls();
 
     if (!callSid || active >= maxCalls) {
       server.log.info(
@@ -68,6 +132,11 @@ const incomingCall: FastifyPluginAsync = async (server) => {
     { preHandler },
     async (req, reply) => {
       reply.type('text/xml');
+
+      // The rep panel (/panel) placing a call to a lead.
+      if (req.body.dialTo !== undefined) {
+        return reply.send(connectRep(req.body));
+      }
 
       const webLang = byKey(req.body.lang);
       if (webLang) {

@@ -8,6 +8,7 @@ their language. Either side can be a phone or a web browser:
 | Dials your Twilio number, presses 1–4 | Your cell rings; press 1 to accept | Phone setup only |
 | Opens your site (`/`), clicks **Español**, **हिंदी**, **普通话** or **Русский** | Your cell rings | + browser setup |
 | Either of the above | The `/agent` page rings in your browser; click Accept | + browser setup, `FORWARD_TO=client:owner` |
+| **A lead you call** from the rep panel (`/panel`) | You talk in English; tap **Español** (or 中文, Русский, हिंदी) when they prefer it | + browser setup, `FORWARD_TO=client:owner` |
 
 **No phone line yet?** The `/demo` page runs the same translation in one browser tab, with
 only an OpenAI key: hold a button to speak as the caller, hold the other to answer in
@@ -136,6 +137,30 @@ Browser audio travels to Twilio as Opus (wideband). The translation leg is still
 > audio feed), `<Dial><Client>`, and outbound calls with your own TwiML. Upgrade first.
 > For every key, step by step, see **[docs/SETUP.md](docs/SETUP.md)**.
 
+### Rep panel (`/panel`): call leads, translate on a tap
+
+For sales teams whose reps call out. The rep signs in at `https://<PUBLIC_HOST>/panel`,
+types a number and clicks **Call**. The call starts as a normal English call (no
+translator, no OpenAI cost). When the lead would rather speak Spanish, the rep taps
+**Español**: the lead hears "Su traductor está activado…", and from then on hears only
+Spanish while the rep hears only English. Tap **English** to switch back, or another
+language to change. A rep on a desk phone can do the same with the keypad: `*1`–`*4`
+(the menu digits), `*0` for off.
+
+- **Calls out:** panel → `/incoming-call` (with `dialTo`) → the rep's leg streams into
+  `/intercept`, which rings the lead from `PANEL_CALLER_ID` (default `TWILIO_NUMBER`).
+  The rep hears a ring tone until the lead answers.
+- **Calls in:** the same panel rings for incoming calls (`FORWARD_TO=client:owner`). A
+  language line (`NUMBER_LANGUAGES`) starts translated; a line marked `=english` starts in
+  plain English and the rep switches when needed.
+- **Live captions** in English, and today's translated minutes (what OpenAI bills for).
+- Only the panel's identity may call out, and only to numbers starting with
+  `PANEL_DIAL_PREFIXES` (default `+1`). Twilio's Voice Geographic Permissions are a second
+  guard: keep high-cost countries off.
+
+Several reps can sign in at once: incoming calls ring every open panel, and the first to
+answer takes it. Set `MAX_CONCURRENT_CALLS` to the number of calls you expect at once.
+
 ### Contact center (RingCX)
 
 When the business already runs a contact center, its own phone menu does the routing:
@@ -192,11 +217,13 @@ Live mode isn't available on OpenAI's free usage tier.
 | `FORWARD_TO` | (required for calls) | Your cell (E.164) or `client:owner` to answer on `/agent`. `FORWARD_TO_NUMBER` is also accepted |
 | `FORWARD_RING_TIMEOUT` | `25` | Seconds before the caller hears the "unavailable" message. Keep it below your voicemail pickup time |
 | `MAX_CONCURRENT_CALLS` | `1` | Extra callers hear "unavailable" in their language instead of ringing you mid-call |
-| `NUMBER_LANGUAGES` | (none) | Contact centers: `+1555…=spanish,+1555…=hindi`. A call to one of these numbers skips our menu, and the callback to `FORWARD_TO` shows that number |
+| `NUMBER_LANGUAGES` | (none) | Contact centers: `+1555…=spanish,+1555…=hindi`. A call to one of these numbers skips our menu, and the callback to `FORWARD_TO` shows that number. `=english` makes a line that starts untranslated (the rep panel switches) |
 | `FORWARD_TO_CONTACT_CENTER` | `false` | `true` when `FORWARD_TO` is a contact center queue (e.g. RingCX): connect as soon as it answers, with no "press 1" |
 | `TWILIO_API_KEY_SID` / `_SECRET` | (none) | Browser calling: API key for access tokens |
 | `TWILIO_TWIML_APP_SID` | (none) | Browser calling: TwiML App pointing at `/incoming-call` |
-| `AGENT_PASSWORD` | (none) | Password for `/agent`; required with `FORWARD_TO=client:…`. Five wrong tries lock that IP out for 15 minutes |
+| `AGENT_PASSWORD` | (none) | Password for `/agent` and `/panel`; required with `FORWARD_TO=client:…`. Five wrong tries lock that IP out for 15 minutes |
+| `PANEL_CALLER_ID` | `TWILIO_NUMBER` | The number leads see when a rep calls from `/panel` (a Twilio number or a verified caller ID) |
+| `PANEL_DIAL_PREFIXES` | `+1` | `/panel` may only call numbers starting with these (comma-separated), e.g. `+1,+52` |
 | `WEB_CALLS_PER_HOUR` | `10` | Browser call tokens per visitor IP per hour |
 | `TRUST_PROXY` | `true` | Read the visitor IP from `X-Forwarded-For` (right behind ngrok/Railway/etc.) |
 | `PUBLIC_HOST` | (required for calls) | `NGROK_DOMAIN` is also accepted |
@@ -215,6 +242,9 @@ The caller page is public, so anyone who finds it can call you. The limits that 
 - `WEB_CALLS_PER_HOUR` limits browser call tokens per visitor IP. A token can only call
   your TwiML App, and can't receive calls.
 - `MAX_CONCURRENT_CALLS` (default 1) caps simultaneous calls, which caps your OpenAI spend.
+- The rep panel can place outbound calls, so it needs `AGENT_PASSWORD`, only calls
+  numbers matching `PANEL_DIAL_PREFIXES`, and only from the panel's own identity.
+- Calls on the panel cost nothing on the OpenAI side until a rep turns translation on.
 - Set a monthly budget in your OpenAI and Twilio accounts as a backstop.
 
 ## Costs

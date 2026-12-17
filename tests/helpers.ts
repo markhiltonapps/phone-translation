@@ -35,7 +35,11 @@ const calls = Object.assign(
 export const fakeTwilio = { calls };
 
 // ---- mock OpenAI Realtime -------------------------------------------------
-export type OpenAIConn = { session?: any; appended: string[] };
+export type OpenAIConn = {
+  session?: any;
+  appended: string[];
+  closed?: boolean;
+};
 
 /** "Translates" by tagging audio: EN<-x for the caller side, XX<-x for yours. */
 export const startMockOpenAI = (port: number) => {
@@ -46,6 +50,9 @@ export const startMockOpenAI = (port: number) => {
     auth.push(req.headers.authorization);
     const conn: OpenAIConn = { appended: [] };
     conns.push(conn);
+    ws.on('close', () => {
+      conn.closed = true;
+    });
     ws.on('message', (raw) => {
       const msg = JSON.parse(raw.toString());
       if (msg.type === 'session.update') conn.session = msg.session;
@@ -99,8 +106,12 @@ export const waitFor = async (cond: () => boolean, ms = 3000) => {
 // ---- HTTP + Media Stream clients ------------------------------------------
 export type FakeStream = {
   received: string[];
+  /** Other messages from the server, e.g. 'clear'. */
+  events: string[];
   closed: boolean;
   media: (text: string) => void;
+  /** A key pressed on the phone. */
+  dtmf: (digit: string) => void;
   stop: () => void;
 };
 
@@ -150,6 +161,7 @@ export const client = (base: () => string) => {
     const ws = new WebSocket(`${base().replace('http', 'ws')}/intercept`);
     const s: FakeStream = {
       received: [],
+      events: [],
       closed: false,
       media: (text) =>
         ws.send(
@@ -158,12 +170,21 @@ export const client = (base: () => string) => {
             media: { payload: Buffer.from(text).toString('base64') },
           }),
         ),
+      dtmf: (digit) =>
+        ws.send(
+          JSON.stringify({
+            event: 'dtmf',
+            dtmf: { track: 'inbound_track', digit },
+          }),
+        ),
       stop: () => ws.send(JSON.stringify({ event: 'stop', stop: { callSid } })),
     };
     ws.on('message', (raw) => {
       const m = JSON.parse(raw.toString());
       if (m.event === 'media') {
         s.received.push(Buffer.from(m.media.payload, 'base64').toString());
+      } else {
+        s.events.push(m.event);
       }
     });
     ws.on('close', () => {

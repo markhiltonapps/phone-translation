@@ -9,6 +9,7 @@ import pino from 'pino';
 import config from '@/config';
 import routes from '@/routes';
 import AudioInterceptor from './services/AudioInterceptor';
+import PanelHub from './services/PanelHub';
 import PendingCalls from './services/PendingCalls';
 
 const server = fastify({
@@ -49,6 +50,7 @@ await server.register(routes);
 diContainer.register({
   audioInterceptors: asValue(new Map<string, AudioInterceptor>()),
   pendingCalls: asValue(new PendingCalls()),
+  panelHub: asValue(new PanelHub()),
   logger: asValue(server.log.child({ stream: 'app' })),
 });
 

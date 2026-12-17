@@ -2,17 +2,46 @@ import { FastifyBaseLogger } from 'fastify';
 import WebSocket from 'ws';
 
 import StreamSocket, { MediaBaseAudioMessage } from '@/services/StreamSocket';
-import { Downsampler, Upsampler } from '@/services/audio';
+import { Downsampler, Upsampler, ringbackFrames } from '@/services/audio';
 import { Config } from '@/config';
-import { CallerLanguage } from '@/languages';
+import { CallerLanguage, ENGLISH_LINE } from '@/languages';
 import { callerToEnglishPrompt, englishToCallerPrompt } from '@/prompts';
+
+type Side = 'caller' | 'agent';
+
+/** What the rep panel hears about a call. */
+export type InterceptorEvent =
+  | {
+      type: 'transcript';
+      side: Side;
+      kind: 'heard' | 'said';
+      text: string;
+      partial?: boolean;
+    }
+  | { type: 'language'; language?: CallerLanguage }
+  | { type: 'bridged' }
+  | { type: 'error'; side: Side; message: string }
+  | { type: 'closed' };
 
 type AudioInterceptorOptions = {
   logger: FastifyBaseLogger;
   config: Config;
-  language: CallerLanguage;
+  /** Translate to and from this language. Leave out to start in plain English (no translator). */
+  language?: CallerLanguage;
+  /** Language of the "nobody available" message. Default: language, or English. */
+  lineLanguage?: CallerLanguage;
+  /** The customer's call (inbound caller, or the lead an outbound call rings). */
   callerCallSid: string;
   callerNumber: string;
+  /** Key in the audioInterceptors registry. Default: callerCallSid. */
+  key?: string;
+  /** True for rep-panel calls out to a lead: the rep's leg comes first. */
+  outbound?: boolean;
+  /**
+   * The "translator on" announcement for the customer, as 20 ms base64
+   * µ-law frames. Played when translation is switched on mid-call.
+   */
+  announce?: (language: CallerLanguage) => Promise<string[]>;
   /** Called once when the interceptor shuts down (used to drop it from the registry). */
   onClose?: () => void;
   /**
@@ -45,21 +74,30 @@ type OpenAIServerEvent = {
 };
 
 /**
- * One instance per inbound call. Holds the caller's and your Media Streams and
- * two one-way OpenAI Realtime sessions:
- *   caller audio -> [callerOpenAISocket: <lang> -> English] -> your cell
+ * One instance per call. Holds the customer's ("caller") and your ("agent")
+ * Media Streams and, while translating, two one-way OpenAI Realtime sessions:
+ *   caller audio -> [callerOpenAISocket: <lang> -> English] -> you
  *   your audio   -> [agentOpenAISocket: English -> <lang>] -> caller
+ * With no language, audio passes straight through (a normal English call)
+ * and no OpenAI session is open.
  */
 export default class AudioInterceptor {
   private readonly logger: FastifyBaseLogger;
 
   private readonly config: Config;
 
-  public readonly language: CallerLanguage;
+  #language?: CallerLanguage;
 
-  public readonly callerCallSid: string;
+  public readonly lineLanguage: CallerLanguage;
+
+  /** The customer's call. Outbound: set once the lead's call is placed. */
+  public callerCallSid: string;
 
   public readonly callerNumber: string;
+
+  public readonly key: string;
+
+  public readonly outbound: boolean;
 
   /** SID of the outbound call ringing your cell. */
   public agentCallSid?: string;
@@ -77,6 +115,19 @@ export default class AudioInterceptor {
 
   readonly #agentLeadInMs: number;
 
+  readonly #announce?: AudioInterceptorOptions['announce'];
+
+  readonly #listeners = new Set<(event: InterceptorEvent) => void>();
+
+  /** Time spent translating, for usage (ended stretches only). */
+  #translatedMs = 0;
+
+  #translatingSince?: number;
+
+  #ringback?: ReturnType<typeof setInterval>;
+
+  #started = false;
+
   #callerSocket?: StreamSocket;
 
   #agentSocket?: StreamSocket;
@@ -88,9 +139,9 @@ export default class AudioInterceptor {
   #agentFirstAudioTime?: number;
 
   /** Live mode: phone audio (8 kHz µ-law) -> 24 kHz PCM16, per side. */
-  readonly #callerUpsampler = new Upsampler();
+  #callerUpsampler = new Upsampler();
 
-  readonly #agentUpsampler = new Upsampler();
+  #agentUpsampler = new Upsampler();
 
   #callerMessages: BufferedMessage[] = [];
 
@@ -99,18 +150,164 @@ export default class AudioInterceptor {
   public constructor(options: AudioInterceptorOptions) {
     this.logger = options.logger;
     this.config = options.config;
-    this.language = options.language;
+    this.#language = options.language;
+    this.lineLanguage =
+      options.lineLanguage ?? options.language ?? ENGLISH_LINE;
     this.callerCallSid = options.callerCallSid;
     this.callerNumber = options.callerNumber;
+    this.key = options.key ?? options.callerCallSid;
+    this.outbound = options.outbound ?? false;
     this.#onClose = options.onClose;
     this.#onTranscript = options.onTranscript;
     this.#onError = options.onError;
     this.#agentLeadInMs = options.agentLeadInMs ?? 1000;
-    this.setupOpenAISockets();
+    this.#announce = options.announce;
+    if (this.#language) {
+      this.#translatingSince = Date.now();
+      this.setupOpenAISockets();
+    }
   }
 
   get closed() {
     return this.#closed;
+  }
+
+  /** The language being translated, or undefined for plain English. */
+  get language() {
+    return this.#language;
+  }
+
+  /** Milliseconds spent translating so far (OpenAI time, for usage). */
+  get translatedMs() {
+    return (
+      this.#translatedMs +
+      (this.#translatingSince ? Date.now() - this.#translatingSince : 0)
+    );
+  }
+
+  /** True once both legs are connected and audio flows. */
+  get bridged() {
+    return this.#started;
+  }
+
+  /**
+   * The call this server placed that hasn't been answered yet (your cell for
+   * inbound calls, the lead for outbound), so hanging up can cancel it.
+   */
+  get ringingCallSid() {
+    if (this.outbound) {
+      return this.#callerSocket ? undefined : this.callerCallSid || undefined;
+    }
+    return this.#agentSocket ? undefined : this.agentCallSid;
+  }
+
+  /** Listen to transcripts, language changes, errors and the end of the call. */
+  public subscribe(listener: (event: InterceptorEvent) => void) {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  private emit(event: InterceptorEvent) {
+    for (const listener of this.#listeners) {
+      try {
+        listener(event);
+      } catch (err) {
+        this.logger.warn({ err }, 'Interceptor listener failed');
+      }
+    }
+  }
+
+  /**
+   * Switches translation on (to `language`), to another language, or off
+   * (undefined), mid-call. The old OpenAI sessions are closed and anything
+   * they still had queued is dropped, so nobody hears a stale sentence.
+   */
+  public setLanguage(language?: CallerLanguage) {
+    if (this.#closed || language?.key === this.#language?.key) return;
+
+    this.closeOpenAISockets();
+    this.stopUsageClock();
+    this.#callerUpsampler = new Upsampler();
+    this.#agentUpsampler = new Upsampler();
+    this.#agentFirstAudioTime = undefined;
+    this.#callerSocket?.clear();
+    this.#agentSocket?.clear();
+
+    this.#language = language;
+    this.logger.info(
+      'Call %s: translation %s',
+      this.key,
+      language ? `on (${language.name})` : 'off',
+    );
+    if (language) {
+      this.#translatingSince = Date.now();
+      this.setupOpenAISockets();
+      this.playAnnouncement(language);
+    }
+    this.emit({ type: 'language', language });
+  }
+
+  private playAnnouncement(language: CallerLanguage) {
+    if (!this.#announce || !language.translatorOn) return;
+    this.#announce(language)
+      .then((frames) => {
+        // Still the same language, and the customer is on the line?
+        if (this.#closed || this.#language !== language) return;
+        frames.forEach((f) => this.#callerSocket?.send([f]));
+      })
+      .catch((err) =>
+        this.logger.warn({ err }, 'Could not play the translator announcement'),
+      );
+  }
+
+  /**
+   * Outbound calls: the rep hears a ring tone while the lead's phone rings
+   * (their <Connect><Stream> is otherwise silent). Stops when the lead answers.
+   */
+  public startRingback() {
+    if (this.#ringback || this.#started || this.#closed) return;
+    const frames = ringbackFrames();
+    const ring = () => frames.forEach((f) => this.#agentSocket?.send([f]));
+    ring();
+    this.#ringback = setInterval(ring, 6000);
+  }
+
+  private stopRingback() {
+    if (!this.#ringback) return;
+    clearInterval(this.#ringback);
+    this.#ringback = undefined;
+    this.#agentSocket?.clear();
+  }
+
+  private stopUsageClock() {
+    if (this.#translatingSince) {
+      this.#translatedMs += Date.now() - this.#translatingSince;
+      this.#translatingSince = undefined;
+    }
+  }
+
+  private closeOpenAISockets() {
+    const sockets = [this.#callerOpenAISocket, this.#agentOpenAISocket];
+    this.#callerOpenAISocket = undefined;
+    this.#agentOpenAISocket = undefined;
+    for (const socket of sockets.filter((x): x is WebSocket => !!x)) {
+      if (socket.readyState === WebSocket.CONNECTING) {
+        // Closing before the handshake ends throws an 'error'; it's expected.
+        socket.on('error', () => undefined);
+        socket.terminate();
+      } else {
+        socket.close();
+      }
+    }
+  }
+
+  /** True if this OpenAI socket still belongs to the current language. */
+  private isCurrent(socket: WebSocket) {
+    return (
+      socket === this.#callerOpenAISocket || socket === this.#agentOpenAISocket
+    );
   }
 
   /**
@@ -121,13 +318,16 @@ export default class AudioInterceptor {
     if (this.#closed) return;
     this.#closed = true;
     this.#onClose?.();
+    if (this.#ringback) clearInterval(this.#ringback);
+    this.stopUsageClock();
 
     this.#callerSocket?.close();
     this.#callerSocket = undefined;
     this.#agentSocket?.close();
     this.#agentSocket = undefined;
-    this.#callerOpenAISocket?.close();
-    this.#agentOpenAISocket?.close();
+    this.closeOpenAISockets();
+    this.emit({ type: 'closed' });
+    this.#listeners.clear();
 
     this.logger.info(
       'Latency (speech stopped -> first translated audio): caller=%sms agent=%sms',
@@ -145,12 +345,20 @@ export default class AudioInterceptor {
       return;
     }
 
+    if (this.#started) return;
+    this.#started = true;
+    this.stopRingback();
     this.logger.info('Both sockets are set. Starting interception');
     this.#callerSocket.onMedia(this.translateAndForwardCallerAudio.bind(this));
     this.#agentSocket.onMedia(this.translateAndForwardAgentAudio.bind(this));
+    this.emit({ type: 'bridged' });
   }
 
   private translateAndForwardAgentAudio(message: MediaBaseAudioMessage) {
+    if (!this.#language) {
+      this.#callerSocket?.send([message.media.payload]); // plain English call
+      return;
+    }
     if (this.config.FORWARD_AUDIO_BEFORE_TRANSLATION === 'true') {
       this.#callerSocket?.send([message.media.payload]);
     }
@@ -168,6 +376,10 @@ export default class AudioInterceptor {
   }
 
   private translateAndForwardCallerAudio(message: MediaBaseAudioMessage) {
+    if (!this.#language) {
+      this.#agentSocket?.send([message.media.payload]); // plain English call
+      return;
+    }
     if (this.config.FORWARD_AUDIO_BEFORE_TRANSLATION === 'true') {
       this.#agentSocket?.send([message.media.payload]);
     }
@@ -183,6 +395,8 @@ export default class AudioInterceptor {
    * OpenAI-Beta header; that beta shape was shut down in May 2026).
    */
   private setupOpenAISockets() {
+    const language = this.#language;
+    if (!language) return;
     const toAgent = (delta: string) => this.#agentSocket?.send([delta]);
     const toCaller = (delta: string) => this.#callerSocket?.send([delta]);
 
@@ -194,7 +408,7 @@ export default class AudioInterceptor {
       );
       this.#agentOpenAISocket = this.openLiveTranslator(
         'agent',
-        this.language.code,
+        language.code,
         toCaller,
       );
       return;
@@ -203,7 +417,7 @@ export default class AudioInterceptor {
     const url = `${this.config.OPENAI_REALTIME_URL}?model=${encodeURIComponent(
       this.config.OPENAI_REALTIME_MODEL,
     )}`;
-    const { name, examples } = this.language;
+    const { name, examples } = language;
     this.#callerOpenAISocket = this.openTranslator(
       'caller',
       url,
@@ -258,6 +472,7 @@ export default class AudioInterceptor {
     });
 
     socket.on('message', (raw) => {
+      if (!this.isCurrent(socket)) return; // translation was switched
       let event: OpenAIServerEvent;
       try {
         event = JSON.parse(raw.toString());
@@ -273,12 +488,10 @@ export default class AudioInterceptor {
         }
         // Transcripts are call content: never logged above trace.
         case 'session.input_transcript.delta':
-          if (event.delta)
-            this.#onTranscript?.(label, 'heard', event.delta, true);
+          if (event.delta) this.transcript(label, 'heard', event.delta, true);
           break;
         case 'session.output_transcript.delta':
-          if (event.delta)
-            this.#onTranscript?.(label, 'said', event.delta, true);
+          if (event.delta) this.transcript(label, 'said', event.delta, true);
           break;
         case 'session.updated':
           this.logger.info(`[${label}] OpenAI live translation configured`);
@@ -333,6 +546,7 @@ export default class AudioInterceptor {
     });
 
     socket.on('message', (raw) => {
+      if (!this.isCurrent(socket)) return; // translation was switched
       let event: OpenAIServerEvent;
       try {
         event = JSON.parse(raw.toString());
@@ -356,13 +570,13 @@ export default class AudioInterceptor {
         case 'conversation.item.input_audio_transcription.completed':
           this.logger.debug(`[${label}] heard: ${event.transcript}`);
           if (event.transcript) {
-            this.#onTranscript?.(label, 'heard', event.transcript);
+            this.transcript(label, 'heard', event.transcript);
           }
           break;
         case 'response.output_audio_transcript.done':
           this.logger.debug(`[${label}] said: ${event.transcript}`);
           if (event.transcript) {
-            this.#onTranscript?.(label, 'said', event.transcript);
+            this.transcript(label, 'said', event.transcript);
           }
           break;
         case 'session.updated':
@@ -380,9 +594,24 @@ export default class AudioInterceptor {
     return socket;
   }
 
+  private transcript(
+    side: Side,
+    kind: 'heard' | 'said',
+    text: string,
+    partial?: boolean,
+  ) {
+    this.#onTranscript?.(side, kind, text, partial);
+    this.emit({ type: 'transcript', side, kind, text, partial });
+  }
+
+  private reportError(side: Side, message: string) {
+    this.#onError?.(side, message);
+    this.emit({ type: 'error', side, message });
+  }
+
   private reportOpenAIError(label: 'caller' | 'agent', error: unknown) {
     this.logger.error(`[${label}] OpenAI error: ${JSON.stringify(error)}`);
-    this.#onError?.(
+    this.reportError(
       label,
       (error as { message?: string })?.message ?? 'OpenAI error',
     );
@@ -409,15 +638,16 @@ export default class AudioInterceptor {
         const message = `OpenAI refused the connection (HTTP ${res.statusCode}): ${detail}`;
         this.logger.error(`[${label}] ${message}`);
         refused = true;
-        this.#onError?.(label, message);
+        if (this.isCurrent(socket)) this.reportError(label, message);
         socket.terminate();
       });
     });
 
     socket.on('error', (error: Error) => {
       if (refused) return; // already reported, with OpenAI's reason
+      if (!this.isCurrent(socket)) return; // closed on purpose (switched)
       this.logger.error(`[${label}] OpenAI socket error: ${error}`);
-      this.#onError?.(label, error.message);
+      this.reportError(label, error.message);
     });
     socket.on('close', (code, reason) => {
       this.logger.info(
@@ -465,6 +695,10 @@ export default class AudioInterceptor {
 
   set callerSocket(value: StreamSocket) {
     this.#callerSocket = value;
+  }
+
+  get hasCallerSocket() {
+    return !!this.#callerSocket;
   }
 
   get hasAgentSocket() {

@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rep panel · Live translation</title>
+<style>
+  :root {
+    --ink:#141b34; --muted:#5f6684; --line:#e4e0f5; --bg:#f3f1fb; --navy:#1b1446;
+    --brand:#0b5fff; --brand-soft:#eaf1ff; --cust:#7a3df0; --cust-soft:#f3edff;
+    --danger:#e5484d; --ok:#16a673; --amber:#f5a524;
+    --shadow:0 1px 2px rgba(27,20,70,.06), 0 8px 24px rgba(27,20,70,.08);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans SC", sans-serif; color:var(--ink); background:var(--bg); min-height:100vh; }
+  header { background:var(--navy); color:#fff; padding:14px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:1.15rem; margin:0; font-weight:650; letter-spacing:.2px; }
+  header .spacer { flex:1; }
+  .pill { display:inline-flex; align-items:center; gap:8px; padding:5px 12px; border-radius:999px; background:rgba(255,255,255,.12); font-size:.9rem; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#9aa0b8; flex:none; }
+  .online .dot { background:#3ddc97; }
+  .ringing .dot { background:var(--amber); animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  main { max-width:1180px; margin:0 auto; padding:24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); padding:22px; }
+  #login { max-width:420px; margin:8vh auto 0; }
+  #login h2 { margin:0 0 4px; font-size:1.3rem; }
+  .sub { color:var(--muted); margin:0 0 18px; font-size:.95rem; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  input { font:inherit; width:100%; height:48px; padding:0 14px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); }
+  button { font:inherit; cursor:pointer; border-radius:14px; border:1px solid var(--line); background:#fff; color:var(--ink); padding:12px 18px; transition:transform .08s, background .15s, color .15s, box-shadow .15s; }
+  button:active { transform:scale(.98); }
+  button:disabled { cursor:not-allowed; opacity:.45; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcff; outline-offset:2px; }
+  .primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  .go { background:var(--ok); border-color:var(--ok); color:#fff; font-weight:600; }
+  .stop { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:600; }
+  #login .primary { width:100%; margin-top:14px; height:48px; }
+  #app { display:grid; grid-template-columns:minmax(330px, 420px) 1fr; gap:22px; align-items:start; }
+  @media (max-width:860px) { #app { grid-template-columns:1fr; } }
+  .section-title { font-size:.8rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; margin:0 0 10px; }
+  .dial { display:flex; gap:10px; }
+  .dial input { font-size:1.15rem; letter-spacing:.3px; }
+  .dial button { flex:none; min-width:96px; }
+  #callCard { margin-top:18px; border-radius:16px; padding:18px; background:var(--brand-soft); }
+  #callCard.incoming { background:#fff6e5; }
+  .callTop { display:flex; align-items:center; gap:10px; }
+  #callNumber { font-size:1.25rem; font-weight:650; font-variant-numeric:tabular-nums; }
+  #callStatus { color:var(--muted); font-size:.95rem; }
+  #timer { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); font-weight:600; }
+  .row { display:flex; gap:10px; margin-top:14px; }
+  .row button { flex:1; }
+  #mute[aria-pressed="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .langs { display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:10px; margin-top:16px; }
+  .lang { display:flex; flex-direction:column; align-items:flex-start; text-align:left; gap:0; padding:12px 14px; border-radius:14px; border:2px solid var(--line); background:#fff; }
+  .lang b { font-size:1.15rem; font-weight:650; }
+  .lang small { color:var(--muted); font-size:.8rem; }
+  .lang kbd { font:600 .72rem/1 ui-monospace, monospace; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:2px 5px; margin-top:6px; }
+  .lang[aria-pressed="true"] { border-color:var(--cust); background:var(--cust-soft); box-shadow:0 0 0 3px rgba(122,61,240,.15); }
+  .lang.english[aria-pressed="true"] { border-color:var(--brand); background:var(--brand-soft); box-shadow:0 0 0 3px rgba(11,95,255,.15); }
+  .lang.pending { border-style:dashed; }
+  #mode { margin-top:14px; padding:10px 14px; border-radius:12px; font-weight:600; background:var(--brand-soft); color:#0a3fb0; }
+  #mode.translating { background:var(--cust-soft); color:#4c1fb0; }
+  #captions { min-height:460px; display:flex; flex-direction:column; }
+  #captionList { flex:1; overflow-y:auto; max-height:62vh; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
+  .bubble { max-width:82%; padding:12px 16px; border-radius:16px; }
+  .bubble .who { font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px; }
+  .bubble .main { font-size:1.2rem; line-height:1.4; }
+  .bubble .orig { color:var(--muted); font-size:.92rem; margin-top:4px; }
+  .bubble.customer { align-self:flex-start; background:var(--cust-soft); }
+  .bubble.customer .who { color:var(--cust); }
+  .bubble.rep { align-self:flex-end; background:var(--brand-soft); }
+  .bubble.rep .who { color:var(--brand); }
+  .empty { color:var(--muted); margin:auto; text-align:center; max-width:420px; }
+  #msg { color:var(--danger); min-height:1.4em; margin:12px 0 0; }
+  .hint { color:var(--muted); font-size:.86rem; margin:16px 0 0; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rep panel · Live translation</h1>
+  <span id="state" class="pill"><span class="dot"></span><span id="stateText">Signed out</span></span>
+  <span class="spacer"></span>
+  <span class="pill" id="usage" hidden title="Time spent translating today (what OpenAI bills for)">Translated today: <b id="usageMin">0</b> min · <span id="usageCalls">0</span> calls</span>
+</header>
+
+<main>
+  <form id="login" class="card">
+    <h2>Sign in</h2>
+    <p class="sub">Calls run in plain English. Tap a language and the call is translated both ways, live.</p>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required minlength="8">
+    <button class="primary" type="submit">Go online</button>
+    <p id="loginMsg" class="sub" role="alert" style="color:var(--danger); margin:12px 0 0"></p>
+  </form>
+
+  <div id="app" hidden>
+    <section class="card" aria-label="Phone">
+      <p class="section-title">Call a lead</p>
+      <form id="dialForm" class="dial">
+        <input id="number" type="tel" inputmode="tel" placeholder="(555) 123-4567" autocomplete="off" aria-label="Phone number">
+        <button id="callBtn" class="go" type="submit">Call</button>
+      </form>
+
+      <div id="callCard" hidden aria-live="polite">
+        <div class="callTop">
+          <div>
+            <div id="callNumber">—</div>
+            <div id="callStatus">—</div>
+          </div>
+          <span id="timer" hidden>0:00</span>
+        </div>
+        <div id="incomingRow" class="row" hidden>
+          <button id="answer" class="go">Answer</button>
+          <button id="decline" class="stop">Decline</button>
+        </div>
+        <div id="activeRow" class="row" hidden>
+          <button id="mute" aria-pressed="false">Mute</button>
+          <button id="hangup" class="stop">Hang up</button>
+        </div>
+      </div>
+
+      <p class="section-title" style="margin-top:22px">Translate this call</p>
+      <div class="langs" id="langs"></div>
+      <div id="mode">No call</div>
+      <p class="hint">Tap a language the moment the lead prefers it: they hear "your translator is on" in their language, then only their language. You hear only English.
+        Keys: <b>0</b> English, <b>1</b> Spanish, <b>2</b> Hindi, <b>3</b> Mandarin, <b>4</b> Russian.
+        From a phone keypad: <b>*1</b>–<b>*4</b>, and <b>*0</b> to turn it off.</p>
+      <p id="msg" role="alert"></p>
+    </section>
+
+    <section id="captions" class="card" aria-label="Live captions">
+      <p class="section-title">Live captions (English)</p>
+      <div id="captionList" aria-live="polite">
+        <p class="empty" id="emptyCaptions">Captions appear here while a call is translated. Plain English calls are not transcribed.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="/vendor/twilio.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const errText = (err) => (err && (err.message || err.description)) || String(err || 'Unknown error');
+
+const LANGS = [
+  { key: 'english', label: 'English', sub: 'No translation', digit: '0' },
+  { key: 'spanish', label: 'Español', sub: 'Spanish', digit: '1' },
+  { key: 'chinese', label: '中文', sub: 'Mandarin', digit: '3' },
+  { key: 'russian', label: 'Русский', sub: 'Russian', digit: '4' },
+  { key: 'hindi', label: 'हिंदी', sub: 'Hindi', digit: '2' },
+];
+const LANG_NAME = Object.fromEntries(LANGS.map((l) => [l.key, l.sub]));
+
+let password, device, ws, wsRetry;
+let call;            // the Twilio Voice SDK call on this panel
+let callSid;         // its CallSid, once known
+let incoming = false;
+let startedAt, timer, endedReason, pendingLang;
+const calls = new Map(); // server-side calls by id (from /panel/ws)
+
+// ---------- formatting ----------
+function pretty(number) {
+  if (!number) return 'Unknown number';
+  if (number.startsWith('client:')) return 'Website caller';
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(number);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : number;
+}
+function toE164(typed) {
+  let n = typed.replace(/[\s().-]/g, '');
+  if (/^\d{10}$/.test(n)) n = `+1${n}`;
+  else if (/^1\d{10}$/.test(n)) n = `+${n}`;
+  return /^\+[1-9]\d{6,14}$/.test(n) ? n : undefined;
+}
+function setState(cls, text) {
+  $('state').className = `pill ${cls}`;
+  $('stateText').textContent = text;
+}
+
+// ---------- the server's view of my call ----------
+function myCall() {
+  if (!callSid) return undefined;
+  for (const c of calls.values()) if (c.repCallSid === callSid || c.id === callSid) return c;
+  return undefined;
+}
+
+function render() {
+  const c = myCall();
+  const card = $('callCard');
+  card.hidden = !call;
+  $('callBtn').disabled = !!call;
+  $('number').disabled = !!call;
+  if (call) {
+    card.classList.toggle('incoming', incoming && call.status() === 'pending');
+    $('incomingRow').hidden = !(incoming && call.status() === 'pending');
+    $('activeRow').hidden = incoming && call.status() === 'pending';
+    const number = c ? c.number : (incoming ? call.parameters.From : $('number').dataset.dialed);
+    $('callNumber').textContent = pretty(number);
+    let status;
+    if (endedReason) status = endedReason;
+    else if (incoming && call.status() === 'pending') {
+      status = c && c.language ? `Incoming · ${LANG_NAME[c.language]} line (translated)` : 'Incoming call';
+    } else if (!c) status = 'Connecting…';
+    else if (!c.bridged) status = 'Ringing…';
+    else status = 'Connected';
+    $('callStatus').textContent = status;
+  }
+
+  const live = !!(c && c.bridged);
+  const current = c ? (c.language || 'english') : undefined;
+  document.querySelectorAll('.lang').forEach((b) => {
+    b.disabled = !live;
+    b.setAttribute('aria-pressed', String(live && b.dataset.key === current));
+    b.classList.toggle('pending', live && b.dataset.key === pendingLang && pendingLang !== current);
+  });
+  const mode = $('mode');
+  mode.classList.toggle('translating', live && current !== 'english');
+  if (!call) mode.textContent = 'No call';
+  else if (!live) mode.textContent = 'Languages unlock when the call connects';
+  else if (current === 'english') mode.textContent = 'Plain English call (no translation)';
+  else mode.textContent = `Translating live: ${LANG_NAME[current]} ⇄ English`;
+}
+
+function buildLangButtons() {
+  for (const l of LANGS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `lang ${l.key === 'english' ? 'english' : ''}`;
+    b.dataset.key = l.key;
+    b.disabled = true;
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = '<b></b><small></small><kbd></kbd>';
+    b.querySelector('b').textContent = l.label;
+    b.querySelector('small').textContent = l.sub;
+    b.querySelector('kbd').textContent = l.digit;
+    b.addEventListener('click', () => chooseLanguage(l.key));
+    $('langs').appendChild(b);
+  }
+}
+
+function chooseLanguage(key) {
+  const c = myCall();
+  if (!c || !c.bridged || !ws || ws.readyState !== WebSocket.OPEN) return;
+  pendingLang = key;
+  ws.send(JSON.stringify({ translate: { callSid: c.id, lang: key === 'english' ? null : key } }));
+  render();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey) return;
+  const l = LANGS.find((x) => x.digit === e.key);
+  if (l) chooseLanguage(l.key);
+});
+
+// ---------- captions ----------
+let bubbles = [];
+const lastBy = {};
+function clearCaptions() {
+  bubbles = [];
+  $('captionList').querySelectorAll('.bubble').forEach((b) => b.remove());
+  $('emptyCaptions').hidden = false;
+}
+function addCaption(m) {
+  // English is the main line: the customer's translation, the rep's own words.
+  const field = (m.who === 'customer') === (m.kind === 'said') ? 'main' : 'orig';
+  const now = Date.now();
+  let b = lastBy[m.who];
+  if (!b || now - b.at > 1800 || (!m.partial && b[field])) {
+    b = { who: m.who, main: '', orig: '', at: now, el: document.createElement('div') };
+    b.el.className = `bubble ${m.who}`;
+    b.el.innerHTML = '<div class="who"></div><div class="main"></div><div class="orig"></div>';
+    b.el.querySelector('.who').textContent = m.who === 'customer' ? 'Customer' : 'You';
+    $('captionList').appendChild(b.el);
+    bubbles.push(b);
+    lastBy[m.who] = b;
+    if (bubbles.length > 60) bubbles.shift().el.remove();
+  }
+  b[field] = m.partial ? b[field] + m.text : m.text;
+  b.at = now;
+  b.el.querySelector('.main').textContent = b.main;
+  b.el.querySelector('.orig').textContent = b.orig;
+  $('emptyCaptions').hidden = true;
+  const list = $('captionList');
+  list.scrollTop = list.scrollHeight;
+}
+
+// ---------- panel websocket ----------
+function connectPanel() {
+  clearTimeout(wsRetry);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/panel/ws`);
+  ws.onopen = () => ws.send(JSON.stringify({ auth: password }));
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    const mine = () => { const c = myCall(); return !!c && c.id === (m.id || (m.call && m.call.id)); };
+    switch (m.event) {
+      case 'ready':
+        calls.clear();
+        m.calls.forEach((c) => calls.set(c.id, c));
+        showUsage(m.usage);
+        break;
+      case 'call':
+        calls.set(m.call.id, m.call);
+        // The switch we asked for has happened.
+        if (mine() && (m.call.language || 'english') === pendingLang) pendingLang = undefined;
+        break;
+      case 'caption':
+        if (mine()) addCaption(m);
+        break;
+      case 'ended':
+        if (mine() && m.reason) endedReason = m.reason;
+        if (!m.reason) calls.delete(m.id);
+        break;
+      case 'usage':
+        showUsage(m.usage);
+        break;
+      case 'error':
+        if (!m.id || mine()) $('msg').textContent = m.message;
+        break;
+      case 'denied':
+        $('msg').textContent = m.message;
+        password = undefined;
+        break;
+      default:
+    }
+    render();
+  };
+  ws.onclose = () => { if (password) wsRetry = setTimeout(connectPanel, 3000); };
+}
+function showUsage(u) {
+  if (!u) return;
+  $('usage').hidden = false;
+  $('usageMin').textContent = u.translatedMinutes;
+  $('usageCalls').textContent = u.calls;
+}
+
+// ---------- Twilio Voice SDK ----------
+async function fetchToken() {
+  const res = await fetch('/token/agent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Error ${res.status}`);
+  return body.token;
+}
+
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('loginMsg').textContent = '';
+  password = $('pw').value;
+  try {
+    const token = await fetchToken();
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    device = new Twilio.Device(token, {
+      codecPreferences: ['opus', 'pcmu'],
+      closeProtection: 'A call is in progress. Leave anyway?',
+      logLevel: 'warn',
+    });
+    device.on('registered', () => setState('online', 'Online'));
+    device.on('unregistered', () => setState('', 'Offline'));
+    device.on('error', (err) => { $('msg').textContent = errText(err); });
+    device.on('tokenWillExpire', async () => {
+      try { device.updateToken(await fetchToken()); }
+      catch (err) { $('msg').textContent = `Could not refresh sign-in: ${errText(err)}`; }
+    });
+    device.on('incoming', onIncoming);
+    await device.register();
+    connectPanel();
+    $('login').hidden = true;
+    $('app').hidden = false;
+    buildLangButtons();
+    render();
+  } catch (err) {
+    password = undefined;
+    $('loginMsg').textContent = errText(err);
+  }
+});
+
+function startCall(c, isIncoming) {
+  call = c;
+  incoming = isIncoming;
+  callSid = c.parameters && c.parameters.CallSid;
+  endedReason = undefined;
+  pendingLang = undefined;
+  $('msg').textContent = '';
+  clearCaptions();
+  c.on('accept', () => {
+    callSid = c.parameters.CallSid || callSid;
+    setState('online', 'On a call');
+    startedAt = Date.now();
+    $('timer').hidden = false;
+    clearInterval(timer);
+    timer = setInterval(() => {
+      const s = Math.floor((Date.now() - startedAt) / 1000);
+      $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }, 1000);
+    render();
+  });
+  const reset = () => {
+    clearInterval(timer);
+    $('timer').hidden = true;
+    $('timer').textContent = '0:00';
+    call = undefined;
+    callSid = undefined;
+    incoming = false;
+    $('mute').setAttribute('aria-pressed', 'false');
+    $('mute').textContent = 'Mute';
+    setState('online', 'Online');
+    render();
+  };
+  c.on('disconnect', reset);
+  c.on('cancel', reset);
+  c.on('reject', reset);
+  c.on('error', (err) => { $('msg').textContent = errText(err); });
+  render();
+}
+
+function onIncoming(c) {
+  if (call) { c.reject(); return; } // one call at a time
+  setState('ringing', 'Incoming call');
+  startCall(c, true);
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    const n = new Notification('Incoming call', { body: 'Click to answer', requireInteraction: true });
+    n.onclick = () => { window.focus(); n.close(); };
+  }
+}
+
+$('dialForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (call || !device) return;
+  const to = toE164($('number').value);
+  if (!to) { $('msg').textContent = 'Enter a full phone number, like (555) 123-4567.'; return; }
+  $('number').dataset.dialed = to;
+  try {
+    startCall(await device.connect({ params: { dialTo: to } }), false);
+  } catch (err) {
+    $('msg').textContent = errText(err);
+  }
+});
+$('answer').addEventListener('click', () => call && call.accept());
+$('decline').addEventListener('click', () => call && call.reject());
+$('hangup').addEventListener('click', () => call && call.disconnect());
+$('mute').addEventListener('click', () => {
+  if (!call) return;
+  const muted = !call.isMuted();
+  call.mute(muted);
+  $('mute').setAttribute('aria-pressed', String(muted));
+  $('mute').textContent = muted ? 'Unmute' : 'Mute';
+});
+</script>
+</body>
+</html>

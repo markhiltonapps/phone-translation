@@ -50,7 +50,14 @@ export type MarkBaseAudioMessage = BaseAudioMessage & {
   };
 };
 
+/** A key pressed on the phone (bidirectional streams only). */
+export type DtmfBaseAudioMessage = BaseAudioMessage & {
+  event: 'dtmf';
+  dtmf: { track?: string; digit: string };
+};
+
 type AudioMessage =
+  | DtmfBaseAudioMessage
   | StartBaseAudioMessage
   | MediaBaseAudioMessage
   | StopBaseAudioMessage
@@ -82,6 +89,8 @@ export default class StreamSocket {
   private onStopCallback: OnCallback<StopBaseAudioMessage>[] = [];
 
   private onSendCallback: OnCallback<string>[] = [];
+
+  private onDtmfCallback: OnCallback<DtmfBaseAudioMessage>[] = [];
 
   constructor(options: StreamSocketOptions) {
     this.logger = options.logger;
@@ -149,6 +158,22 @@ export default class StreamSocket {
   };
 
   /**
+   * Adds a callback for keys pressed on the phone
+   * @param callback
+   */
+  public onDtmf = (callback: OnCallback<DtmfBaseAudioMessage>) => {
+    this.onDtmfCallback.push(callback);
+  };
+
+  /** Drops audio Twilio has buffered but not played yet. */
+  public clear = () => {
+    if (this.socket.readyState !== this.socket.OPEN || !this.streamSid) return;
+    this.socket.send(
+      JSON.stringify({ event: 'clear', streamSid: this.streamSid }),
+    );
+  };
+
+  /**
    * Sends a message to the socket
    * @param messages
    * @param isLast
@@ -191,6 +216,7 @@ export default class StreamSocket {
     this.onConnectedCallback = [];
     this.onStopCallback = [];
     this.onSendCallback = [];
+    this.onDtmfCallback = [];
     callbacks.forEach((cb) =>
       cb({ ...message, interceptorKey: this.interceptorKey }),
     );
@@ -212,14 +238,17 @@ export default class StreamSocket {
       const parsed = parse();
 
       if (parsed.event === 'start') {
-        this.onStartCallback.map((cb) => cb(parsed));
+        // Set first, so start handlers can already send audio.
         this.streamSid = parsed.start.streamSid;
+        this.onStartCallback.map((cb) => cb(parsed));
       } else if (parsed.event === 'media') {
         this.onMediaCallback.map((cb) => cb(parsed));
       } else if (parsed.event === 'stop') {
         this.fireStop(parsed);
       } else if (parsed.event === 'connected') {
         this.onConnectedCallback.map((cb) => cb(parsed));
+      } else if (parsed.event === 'dtmf') {
+        this.onDtmfCallback.map((cb) => cb(parsed));
       } else if (parsed.event === 'mark') {
         // do something
       } else {

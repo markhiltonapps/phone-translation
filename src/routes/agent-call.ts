@@ -49,7 +49,7 @@ const agentCall: FastifyPluginAsync = async (server) => {
       url: `wss://${config.PUBLIC_HOST}/intercept`,
     });
     stream.parameter({ name: 'direction', value: 'outbound' });
-    stream.parameter({ name: 'callerCallSid', value: i.callerCallSid });
+    stream.parameter({ name: 'callerCallSid', value: i.key });
   };
   const answeringInBrowser = config.FORWARD_TO.startsWith('client:');
   const contactCenter = config.FORWARD_TO_CONTACT_CENTER === 'true';
@@ -77,7 +77,7 @@ const agentCall: FastifyPluginAsync = async (server) => {
         bridge(
           r,
           interceptor,
-          `${interceptor.language.name} speaking caller from ${describeCaller(
+          `${(interceptor.language ?? interceptor.lineLanguage).name} speaking caller from ${describeCaller(
             interceptor.callerNumber,
           )}. Connected.`,
         );
@@ -91,7 +91,7 @@ const agentCall: FastifyPluginAsync = async (server) => {
             `/agent-accepted?callerCallSid=${encodeURIComponent(callerCallSid!)}`,
           ),
         });
-        const prompt = `${interceptor.language.name} speaking caller from ${describeCaller(
+        const prompt = `${(interceptor.language ?? interceptor.lineLanguage).name} speaking caller from ${describeCaller(
           interceptor.callerNumber,
         )}. Press 1 to accept with live translation.`;
         gather.say(EN, prompt);
@@ -151,7 +151,7 @@ const agentCall: FastifyPluginAsync = async (server) => {
           // the interceptor via the websocket's stop event.
           await twilioClient(config)
             .calls(interceptor.callerCallSid)
-            .update({ twiml: unavailableTwiml(interceptor.language) });
+            .update({ twiml: unavailableTwiml(interceptor.lineLanguage) });
         } catch (err) {
           req.log.error({ err }, 'Could not redirect caller to goodbye');
           interceptor.close();
