@@ -354,16 +354,19 @@ function onMic(samples) {
 }
 
 // ---- delay readout: speaker starts a sentence -> translated voice starts ----
-// A sentence starts when a side's voice comes back after a 1.2 s pause. It is
-// matched to the first translated sound that follows a gap in the translation,
-// so the tail of the previous sentence doesn't count. Times use the audio
-// clock: when the frame was sent, and when the translation is due to play.
-const VOICE_RMS = 0.03, PAUSE_S = 1.2, GAP_S = 0.4, GIVE_UP_S = 10;
-const speech = { caller: { lastVoice: -1e9, startAt: null }, agent: { lastVoice: -1e9, startAt: null } };
+// A sentence starts when a side's voice comes back after a 1.2 s pause. The
+// first translated sound after a gap in the translation is matched to the
+// newest sentence that began at least 0.8 s before it (the server's
+// DelayMeter does the same): the translator often runs two sentences together,
+// and matching the oldest would push every later reading back by a sentence.
+// Times use the audio clock: when the frame was sent, and when the
+// translation is due to play.
+const VOICE_RMS = 0.03, PAUSE_S = 1.2, GAP_S = 0.4, MIN_DELAY_S = 0.8, GIVE_UP_S = 10;
+const speech = { caller: { lastVoice: -1e9, starts: [] }, agent: { lastVoice: -1e9, starts: [] } };
 const lastHeard = { caller: -1e9, agent: -1e9 }; // end of the last translated sound, per socket
 const delays = [];
 function resetDelays() {
-  for (const sp of Object.values(speech)) { sp.lastVoice = -1e9; sp.startAt = null; }
+  for (const sp of Object.values(speech)) { sp.lastVoice = -1e9; sp.starts = []; }
   lastHeard.caller = -1e9; lastHeard.agent = -1e9;
   delays.length = 0;
   $('delay').hidden = true;
@@ -374,7 +377,10 @@ function noteSpoken(role, bytes) {
   if (Math.sqrt(sum / bytes.length) < VOICE_RMS) return;
   const frameStart = ctx.currentTime - 0.02;
   const sp = speech[role];
-  if (sp.startAt === null && frameStart - sp.lastVoice > PAUSE_S) sp.startAt = frameStart;
+  if (frameStart - sp.lastVoice > PAUSE_S) {
+    sp.starts.push(frameStart);
+    if (sp.starts.length > 5) sp.starts.shift();
+  }
   sp.lastVoice = frameStart + 0.02;
 }
 function noteTranslated(role, bytes, playAt) {
@@ -386,12 +392,14 @@ function noteTranslated(role, bytes, playAt) {
   const soundAt = playAt + first / 8000;
   const afterGap = soundAt - lastHeard[role] > GAP_S;
   lastHeard[role] = playAt + last / 8000;
+  if (!afterGap) return;
   const from = role === 'caller' ? 'agent' : 'caller'; // this socket gets the other side's words
   const sp = speech[from];
-  if (sp.startAt === null || !afterGap) return;
-  const d = soundAt - sp.startAt;
-  sp.startAt = null;
-  if (d <= 0 || d > GIVE_UP_S) return;
+  const i = sp.starts.findLastIndex((s) => s <= soundAt - MIN_DELAY_S);
+  if (i < 0) return;
+  const d = soundAt - sp.starts[i];
+  sp.starts.splice(0, i + 1);
+  if (d > GIVE_UP_S) return;
   delays.push(d);
   showDelay(from, d);
 }

@@ -106,6 +106,49 @@ describe('DelayMeter', () => {
     translate(1000);
     expect(readings[0]).toEqual({ startMs: 1500 });
   });
+
+  const starts = () =>
+    readings.filter((r) => r.startMs !== undefined).map((r) => r.startMs);
+
+  it('stays on time after the translator runs two sentences together', () => {
+    vi.advanceTimersByTime(5000);
+    speak(1000); // sentence 1
+    speak(1000, QUIET);
+    for (let t = 0; t < 300; t += FRAME) {
+      // its translation starts 2 s after it did...
+      meter.input(QUIET);
+      send(LOUD);
+      vi.advanceTimersByTime(FRAME);
+    }
+    for (let t = 0; t < 1000; t += FRAME) {
+      // ...and runs straight on into sentence 2, with no gap between them
+      meter.input(LOUD);
+      send(LOUD);
+      vi.advanceTimersByTime(FRAME);
+    }
+    translate(1700);
+    vi.advanceTimersByTime(2000);
+
+    speak(1000); // sentence 3, translated 2 s later
+    speak(1000, QUIET);
+    translate(1000);
+
+    // Matching the oldest waiting sentence would give 2000, then 6700.
+    expect(starts()).toEqual([2000, 2000]);
+  });
+
+  it('does not credit a sentence begun just before the translation', () => {
+    vi.advanceTimersByTime(5000);
+    speak(400); // a short sentence...
+    speak(1300, QUIET);
+    speak(300); // ...and the next, begun 0.3 s before the first's translation
+    for (let t = 0; t < 300; t += FRAME) {
+      meter.input(LOUD);
+      send(LOUD);
+      vi.advanceTimersByTime(FRAME);
+    }
+    expect(starts()).toEqual([2000]);
+  });
 });
 
 describe('Playout', () => {

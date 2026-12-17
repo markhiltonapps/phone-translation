@@ -21,7 +21,7 @@ Rep panel (`/panel`, needs `FORWARD_TO=client:<name>` + `AGENT_PASSWORD`): calls
 - Outbound: panel `device.connect({dialTo})` -> `POST /incoming-call` (only `From=client:<name>`, number must match `PANEL_DIAL_PREFIXES`) -> `PendingCalls.addRep` -> `<Stream direction=rep>` -> `/intercept` rings the lead (REST) with a ring tone to the rep -> `POST /panel/lead-answer` -> `<Stream direction=lead>` bridges. `POST /panel/lead-status` tells the rep "No answer" if it never connected.
 - Inbound: the existing flow rings the panel; a `NUMBER_LANGUAGES` line marked `=english` (`ENGLISH_LINE`) starts untranslated.
 - `/panel/ws` (password on the first message) gets call state, English captions, and today's translated minutes from `PanelHub`.
-- While translating, the panel shows the translation delay per direction (`src/services/DelayMeter.ts`): how long after a sentence starts the translated voice starts, and how long after the speaker stops it ends. Timings only are logged at info.
+- While translating, the panel shows the translation delay per direction (`src/services/DelayMeter.ts`): how long after a sentence starts the translated voice starts, and how long after the speaker stops it ends. Translated speech is matched to the newest sentence begun at least 0.8 s before it, not the oldest waiting. Timings only are logged at info.
 
 ## Commands
 
@@ -54,7 +54,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - Demo and listen pages play voices through a gain boost (`demoLoudness` / `listenLoudness` in localStorage, default 3x) and a DynamicsCompressor limiter, because shared-screen audio is quiet.
 - Demo "Text only" toggle (button or M key): mutes the translated-voice gain node (samples/original still play) and shows a large live caption of the newest translated text.
 - Demo page layout: header, then (when live, `body.isLive`) banner, a toolbar (voice toggle, loudness, delay), and a two-column stage (people's buttons | conversation). Read-aloud hints and the listening link are collapsed `<details>`. A `max-height:820px` rule compacts it so both people's buttons fit on a laptop screen share.
-- Demo delay readout (`#delay`): time from a sentence starting (voice after a 1.2 s pause, by frame RMS) to the first translated sound after a 0.4 s gap, on the audio clock; floored to 0.1 s, with the average.
+- Demo delay readout (`#delay`): time from a sentence starting (voice after a 1.2 s pause, by frame RMS) to the first translated sound after a 0.4 s gap, on the audio clock. Each translated sound is matched to the newest sentence begun at least 0.8 s before it (as in `DelayMeter`), because the translator often runs two sentences together; floored to 0.1 s, with the average.
 - `public/listen.html` + `/demo/listen` websocket: listen-only link (`/listen#<code>`) for the demo. The presenter page sends a random code with each demo; listeners with that code get the translated audio (and optionally the original), transcripts, and live/idle status. No password, no talking; at most 25 listeners.
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).

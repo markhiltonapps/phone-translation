@@ -9,6 +9,12 @@ const VOICE_RMS = 0.03;
 const PAUSE_MS = 1200;
 /** Translated audio after a gap this long starts a new translated sentence. */
 const GAP_MS = 400;
+/**
+ * No translator starts speaking sooner than this after the speaker, so a
+ * sentence begun less than this before some translated speech is not the
+ * one being translated.
+ */
+const MIN_DELAY_MS = 800;
 /** Anything slower than this is a mismatch (e.g. a missed sentence), not a delay. */
 const GIVE_UP_MS = 10_000;
 
@@ -80,9 +86,12 @@ export default class DelayMeter {
     const soundEnd = playAt + (last + 1) / 8;
 
     if (soundAt - this.#lastSoundEnd > GAP_MS) {
-      // A new translated sentence: match it to the oldest sentence waiting.
+      // A new translated sentence: match it to the newest sentence that began
+      // long enough before it. Not the oldest: the translator often runs two
+      // sentences together without a gap, and the one it never answered
+      // separately would push every later reading back by a sentence.
       this.#measuredSegment = false;
-      const i = this.#pending.findIndex((s) => s <= soundAt);
+      const i = this.#pending.findLastIndex((s) => s <= soundAt - MIN_DELAY_MS);
       if (i >= 0) {
         const startMs = Math.round(soundAt - this.#pending[i]);
         this.#pending.splice(0, i + 1);
