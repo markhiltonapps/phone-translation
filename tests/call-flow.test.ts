@@ -48,12 +48,14 @@ describe('IVR', () => {
     expect(res.status).toBe(403);
   });
 
-  it('plays the Spanish/Hindi menu', async () => {
+  it('plays the language menu, each line in its own language', async () => {
     const res = await twilioPost('/incoming-call', { From: '+919800000000' });
     expect(res.status).toBe(200);
     expect(res.text).toContain('<Gather');
     expect(res.text).toContain('language="es-US"');
     expect(res.text).toContain('language="hi-IN"');
+    expect(res.text).toContain('language="cmn-CN"');
+    expect(res.text).toContain('language="ru-RU"');
     expect(res.text).toContain('/language-selected?attempt=1');
   });
 
@@ -74,6 +76,8 @@ describe('IVR', () => {
   it.each([
     ['1', 'es-US', 'Spanish'],
     ['2', 'hi-IN', 'Hindi'],
+    ['3', 'cmn-CN', 'Mandarin'],
+    ['4', 'ru-RU', 'Russian'],
   ])('pressing %s connects a stream in %s', async (digit, sayLang, name) => {
     const res = await twilioPost('/language-selected?attempt=1', {
       Digits: digit,

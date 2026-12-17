@@ -1,12 +1,12 @@
-# Live-translated calls (Spanish / Hindi ⇄ English), by phone or browser
+# Live-translated calls (Spanish / Hindi / Mandarin / Russian ⇄ English), by phone or browser
 
-A caller picks **Spanish** or **Hindi**. You hear them in English, and they hear you in
+A caller picks **Spanish**, **Hindi**, **Mandarin Chinese** or **Russian**. You hear them in English, and they hear you in
 their language. Either side can be a phone or a web browser:
 
 | Caller | You | Setup |
 |---|---|---|
-| Dials your Twilio number, presses 1 or 2 | Your cell rings; press 1 to accept | Phone setup only |
-| Opens your site (`/`), clicks **Español** or **हिंदी** | Your cell rings | + browser setup |
+| Dials your Twilio number, presses 1–4 | Your cell rings; press 1 to accept | Phone setup only |
+| Opens your site (`/`), clicks **Español**, **हिंदी**, **普通话** or **Русский** | Your cell rings | + browser setup |
 | Either of the above | The `/agent` page rings in your browser; click Accept | + browser setup, `FORWARD_TO=client:owner` |
 
 **No phone line yet?** The `/demo` page runs the same translation in one browser tab, with
@@ -26,8 +26,8 @@ Caller ──► Twilio number or web page ──► /incoming-call ──► (m
                                                           │ <Connect><Stream>
                                                           ▼
                        ┌──────────────── /intercept (this server) ────────────────┐
- caller audio ───────► │ OpenAI Realtime: <Spanish|Hindi> → English ─────────────► │ ──► you (cell or /agent)
- caller ◄───────────── │ OpenAI Realtime: English → <Spanish|Hindi> ◄───────────── │ ◄── your audio
+ caller audio ───────► │ OpenAI Realtime: <caller language> → English ──────────► │ ──► you (cell or /agent)
+ caller ◄───────────── │ OpenAI Realtime: English → <caller language> ◄────────── │ ◄── your audio
                        └──────────────────────────────────────────────────────────┘
                              ▲ REST: dial FORWARD_TO (cell or /agent page)
 ```
@@ -81,7 +81,7 @@ https address, for example a Cloudflare quick tunnel
 
 | | Upstream | This version |
 |---|---|---|
-| Language menu | Studio Flow (5 languages, English prompt) | Built-in TwiML: Spanish and Hindi, each prompt read in its own language |
+| Language menu | Studio Flow (5 languages, English prompt) | Built-in TwiML: Spanish, Hindi, Mandarin and Russian (keys 1–4), each prompt read in its own language |
 | Who answers | Flex agent via TaskRouter | `FORWARD_TO`: your cell, or your browser at `/agent` |
 | Answer screening | none | Whisper with language and caller number. Press 1 to accept, so voicemail can't pick up the call |
 | No answer | caller hears silence | caller hears "nobody available" in their language |
@@ -180,7 +180,9 @@ Live mode isn't available on OpenAI's free usage tier.
   `src/prompts.ts`.
 - To change the menu voices or phrases, or to add a language, edit `src/languages.ts`.
   Live mode supports these output languages: English, Spanish, Hindi, Portuguese, French,
-  German, Italian, Russian, Japanese, Korean, Chinese, Indonesian and Vietnamese.
+  German, Italian, Russian, Japanese, Korean, Chinese (Mandarin), Indonesian and Vietnamese.
+  A caller language must be on this list, because the translator speaks your replies in it.
+  Keep a phone menu to about 4–6 choices.
 
 ## Configuration
 

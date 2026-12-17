@@ -287,7 +287,7 @@ describe('demo stream', () => {
       room: 'room-lang-1',
     });
     expect((await badLang.waitFor('error')).message).toMatch(
-      /Spanish or Hindi/,
+      /caller languages/,
     );
 
     const badRoom = await openDemo({

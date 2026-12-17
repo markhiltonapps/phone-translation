@@ -51,6 +51,15 @@ const SAMPLE_LINES: Record<string, string> = {
     'नमस्ते, मेरा नाम प्रिया शर्मा है। गुरुवार सुबह दस बजे मेरी अपॉइंटमेंट है, लेकिन मेरा बेटा बीमार है, ' +
     'इसलिए मैं नहीं आ पाऊंगी। क्या आप इसे अगले हफ्ते मंगलवार या बुधवार दोपहर में कर सकते हैं? ' +
     'और मेरे पिछले बिल में एक ही सेवा के लिए दो बार पैसे लिए गए हैं, कृपया उसे देख लीजिए। धन्यवाद।',
+  chinese:
+    '您好，我叫王丽。我星期四上午十点有一个预约，但是我儿子生病了，我去不了。' +
+    '可以改到下个星期二或者星期三下午吗？另外，我上一张账单上同一项服务被收了两次钱，' +
+    '麻烦您帮我查一下。谢谢您的帮助。',
+  russian:
+    'Здравствуйте, меня зовут Анна Петрова. У меня запись на четверг на десять утра, ' +
+    'но мой сын заболел, и я не смогу прийти. Можно перенести на следующую неделю, ' +
+    'лучше на вторник или среду после обеда? И ещё вопрос по последнему счёту: ' +
+    'с меня дважды взяли деньги за одну и ту же услугу. Пожалуйста, проверьте. Большое спасибо.',
   english:
     "Hi, thanks for calling, and I'm sorry to hear your son is sick. I can move your appointment to next Tuesday " +
     "at two in the afternoon. I'll also ask our billing team to look at the double charge, and someone will " +
@@ -192,7 +201,9 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       const key = req.body.who === 'agent' ? 'english' : req.body.lang;
       const text = SAMPLE_LINES[key];
       if (!text || !byKey(req.body.lang)) {
-        return reply.code(400).send({ error: 'Pick Spanish or Hindi.' });
+        return reply
+          .code(400)
+          .send({ error: 'Pick one of the caller languages.' });
       }
       if (!samples.has(key)) {
         const made = speak(text, key === 'english' ? 'ash' : 'coral');
@@ -286,7 +297,7 @@ const demo: FastifyPluginAsyncTypebox = async (server) => {
       listenCode: string | undefined,
     ) => {
       const language = byKey(langKey);
-      if (!language) return reject('Pick Spanish or Hindi.');
+      if (!language) return reject('Pick one of the caller languages.');
       if (rooms.has(room)) return reject('That demo is already running.');
       if (rooms.size >= MAX_ROOMS) {
         return reject('Too many demos running right now. Try again shortly.');

@@ -35,13 +35,19 @@
 <main>
   <section id="pick">
     <h1>Llámenos · हमें कॉल करें</h1>
-    <p class="sub">Elija su idioma · अपनी भाषा चुनें · Choose your language</p>
+    <p class="sub">Elija su idioma · अपनी भाषा चुनें · 请选择语言 · Выберите язык · Choose your language</p>
     <div class="langs">
       <button class="lang" data-lang="spanish" lang="es">
         <strong>Español</strong><span>Llamar y hablar en español</span>
       </button>
       <button class="lang" data-lang="hindi" lang="hi">
         <strong>हिंदी</strong><span>कॉल करें और हिंदी में बात करें</span>
+      </button>
+      <button class="lang" data-lang="chinese" lang="zh">
+        <strong>普通话</strong><span>拨打电话，用普通话交谈</span>
+      </button>
+      <button class="lang" data-lang="russian" lang="ru">
+        <strong>Русский</strong><span>Позвонить и говорить по-русски</span>
       </button>
     </div>
   </section>
@@ -83,6 +89,28 @@ const T = {
     mic: 'हमें आपके माइक्रोफ़ोन की अनुमति चाहिए। ब्राउज़र में अनुमति दें और फिर से कोशिश करें।',
     busy: 'बहुत अधिक प्रयास। कृपया बाद में कोशिश करें।',
     error: 'कॉल नहीं जुड़ सकी। कृपया फिर से कोशिश करें।',
+  },
+  chinese: {
+    htmlLang: 'zh',
+    connecting: '正在接通…',
+    ringing: '正在呼叫… 请稍候',
+    live: '通话中 — 请正常说话，每句话后稍作停顿',
+    ended: '通话已结束',
+    mute: '静音', unmute: '取消静音', hangup: '挂断',
+    mic: '我们需要使用您的麦克风。请在浏览器中允许后再试一次。',
+    busy: '尝试次数过多，请稍后再试。',
+    error: '无法接通电话，请再试一次。',
+  },
+  russian: {
+    htmlLang: 'ru',
+    connecting: 'Соединяем…',
+    ringing: 'Звоним… пожалуйста, подождите',
+    live: 'Идёт звонок — говорите как обычно и делайте паузу после каждой фразы',
+    ended: 'Звонок завершён',
+    mute: 'Выключить микрофон', unmute: 'Включить микрофон', hangup: 'Положить трубку',
+    mic: 'Нужен доступ к вашему микрофону. Разрешите его в браузере и попробуйте снова.',
+    busy: 'Слишком много попыток. Попробуйте позже.',
+    error: 'Не удалось соединить звонок. Попробуйте снова.',
   },
 };
 

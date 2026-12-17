@@ -26,13 +26,13 @@ Examples (input -> your entire output):
 ${examples.map(([input, output]) => `"${input}" -> "${output}"`).join('\n')}
 `;
 
-/** Caller (Spanish/Hindi) -> you (English). */
+/** Caller (their language) -> you (English). */
 export const callerToEnglishPrompt = (
   language: string,
   examples: [string, string][],
 ) => buildPrompt(language, 'English', examples);
 
-/** You (English) -> caller (Spanish/Hindi). */
+/** You (English) -> caller (their language). */
 export const englishToCallerPrompt = (
   language: string,
   examples: [string, string][],

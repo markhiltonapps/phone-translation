@@ -1,13 +1,13 @@
 # Live-Translated Call Bridge, Phone or Browser (Twilio + OpenAI Realtime)
 
-Forked from twilio-samples/live-translation-openai-realtime-api. A caller picks Spanish or
-Hindi and is bridged to one person (`FORWARD_TO`: a cell phone, or `client:<name>` for the
+Forked from twilio-samples/live-translation-openai-realtime-api. A caller picks Spanish,
+Hindi, Mandarin or Russian and is bridged to one person (`FORWARD_TO`: a cell phone, or `client:<name>` for the
 `/agent` browser page). Callers can phone in or use the browser page at `/`. Two OpenAI
 Realtime sessions translate live in both directions. Flex, TaskRouter and Studio are **not** used.
 
 ## Call flow
 
-1. Phone: caller dials `TWILIO_NUMBER` -> `POST /incoming-call` plays the menu (1 Spanish, 2 Hindi); `POST /language-selected` takes the key.
+1. Phone: caller dials `TWILIO_NUMBER` -> `POST /incoming-call` plays the menu (1 Spanish, 2 Hindi, 3 Mandarin, 4 Russian); `POST /language-selected` takes the key.
    Browser: the `/` page gets a token from `POST /token/caller` and calls the TwiML App with `lang=...` -> `POST /incoming-call` skips the menu.
    Contact center (RingCX): its menu transfers each language to its own Twilio number; `NUMBER_LANGUAGES` maps `To` -> language and skips our menu. The call to `FORWARD_TO` shows that number (`callerIdFor`).
 2. The caller is told to wait, added to `PendingCalls`, and `<Connect><Stream>` to `wss://PUBLIC_HOST/intercept`.

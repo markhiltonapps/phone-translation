@@ -41,7 +41,7 @@ chat, email, or a GitHub file.**
 
 You can hear the translation working before you touch Twilio, buy a number, or set up
 ngrok. The demo page plays both people: you hold one button and speak as the caller
-(in Spanish or Hindi), then hold the other and answer in English. It uses the same
+(in Spanish, Hindi, Mandarin or Russian), then hold the other and answer in English. It uses the same
 translation code as real calls. All you need is **Node.js**, **Git**, and an **OpenAI API
 key** (Part 1 below).
 
@@ -296,8 +296,8 @@ from working.
 
 1. From **a phone other than your cell** (borrow one, or use a second line), call
    `TWILIO_NUMBER`.
-2. You should hear "Para español, oprima uno" and then the Hindi option. Press **1** or
-   **2**.
+2. You should hear "Para español, oprima uno", then the Hindi, Mandarin and Russian
+   options, each in its own language. Press **1** to **4**.
 3. Your cell rings and announces "Spanish speaking caller from … Press 1." Press **1**.
 4. Talk. The translation follows a few words behind, even while the other person is still
    talking. (With `OPENAI_TRANSLATION_MODE=turns` it plays after each pause instead.)
@@ -381,7 +381,7 @@ this app, and this app calls back into a RingCX queue with the translation runni
 **In your settings** (the `.env` file, or the host's dashboard):
 
 ```
-NUMBER_LANGUAGES=+1XXXXXXXXXX=spanish,+1XXXXXXXXXX=hindi
+NUMBER_LANGUAGES=+1XXXXXXXXXX=spanish,+1XXXXXXXXXX=hindi,+1XXXXXXXXXX=chinese,+1XXXXXXXXXX=russian
 FORWARD_TO=+1XXXXXXXXXX
 FORWARD_TO_CONTACT_CENTER=true
 MAX_CONCURRENT_CALLS=5

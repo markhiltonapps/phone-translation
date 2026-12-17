@@ -154,7 +154,7 @@ export const numberLanguages = (c: Config) => {
     if (!lang) {
       throw new Error(
         `NUMBER_LANGUAGES: unknown language "${key}" for ${number}. ` +
-          'Use a key from src/languages.ts, like spanish or hindi.',
+          'Use a key from src/languages.ts: spanish, hindi, chinese or russian.',
       );
     }
     map.set(number, lang);
