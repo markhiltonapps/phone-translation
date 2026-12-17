@@ -154,6 +154,8 @@ language to change. A rep on a desk phone can do the same with the keypad: `*1`â
   language line (`NUMBER_LANGUAGES`) starts translated; a line marked `=english` starts in
   plain English and the rep switches when needed.
 - **Live captions** in English, and today's translated minutes (what OpenAI bills for).
+- **Delay readout** while translating, per direction: how long after a sentence starts
+  the translated voice starts, and how long after the speaker stops it finishes.
 - Only the panel's identity may call out, and only to numbers starting with
   `PANEL_DIAL_PREFIXES` (default `+1`). Twilio's Voice Geographic Permissions are a second
   guard: keep high-cost countries off.

@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 
 import StreamSocket, { MediaBaseAudioMessage } from '@/services/StreamSocket';
 import { Downsampler, Upsampler, ringbackFrames } from '@/services/audio';
+import DelayMeter from '@/services/DelayMeter';
 import { Config } from '@/config';
 import { CallerLanguage, ENGLISH_LINE } from '@/languages';
 import { callerToEnglishPrompt, englishToCallerPrompt } from '@/prompts';
@@ -20,6 +21,8 @@ export type InterceptorEvent =
     }
   | { type: 'language'; language?: CallerLanguage }
   | { type: 'bridged' }
+  /** How far the translation of `side`'s speech runs behind them. */
+  | { type: 'delay'; side: Side; startMs?: number; endMs?: number }
   | { type: 'error'; side: Side; message: string }
   | { type: 'closed' };
 
@@ -146,6 +149,11 @@ export default class AudioInterceptor {
   #callerMessages: BufferedMessage[] = [];
 
   #agentMessages: BufferedMessage[] = [];
+
+  /** Translation delay per speaker, while translating. */
+  #callerMeter?: DelayMeter;
+
+  #agentMeter?: DelayMeter;
 
   public constructor(options: AudioInterceptorOptions) {
     this.logger = options.logger;
@@ -289,6 +297,10 @@ export default class AudioInterceptor {
   }
 
   private closeOpenAISockets() {
+    this.#callerMeter?.dispose();
+    this.#agentMeter?.dispose();
+    this.#callerMeter = undefined;
+    this.#agentMeter = undefined;
     const sockets = [this.#callerOpenAISocket, this.#agentOpenAISocket];
     this.#callerOpenAISocket = undefined;
     this.#agentOpenAISocket = undefined;
@@ -367,6 +379,7 @@ export default class AudioInterceptor {
     const now = Date.now();
     this.#agentFirstAudioTime ??= now;
     if (now - this.#agentFirstAudioTime >= this.#agentLeadInMs) {
+      this.#agentMeter?.input(Buffer.from(message.media.payload, 'base64'));
       this.appendAudio(
         this.#agentOpenAISocket,
         message.media.payload,
@@ -383,6 +396,7 @@ export default class AudioInterceptor {
     if (this.config.FORWARD_AUDIO_BEFORE_TRANSLATION === 'true') {
       this.#agentSocket?.send([message.media.payload]);
     }
+    this.#callerMeter?.input(Buffer.from(message.media.payload, 'base64'));
     this.appendAudio(
       this.#callerOpenAISocket,
       message.media.payload,
@@ -397,8 +411,35 @@ export default class AudioInterceptor {
   private setupOpenAISockets() {
     const language = this.#language;
     if (!language) return;
-    const toAgent = (delta: string) => this.#agentSocket?.send([delta]);
-    const toCaller = (delta: string) => this.#callerSocket?.send([delta]);
+    const meter = (side: Side) =>
+      new DelayMeter(({ startMs, endMs }) => {
+        // Timings only (no content), so fine to log.
+        this.logger.info(
+          { side, startMs, endMs },
+          'Translation delay (%s): %s',
+          side,
+          startMs !== undefined
+            ? `starts ${startMs} ms after the speaker`
+            : `ends ${endMs} ms after the speaker stops`,
+        );
+        this.emit({ type: 'delay', side, startMs, endMs });
+      });
+    const callerMeter = meter('caller');
+    const agentMeter = meter('agent');
+    this.#callerMeter = callerMeter;
+    this.#agentMeter = agentMeter;
+
+    // Translated audio of the caller goes to you, and yours to the caller.
+    const toAgent = (delta: string) => {
+      if (!this.#agentSocket) return;
+      this.#agentSocket.send([delta]);
+      callerMeter.output(Buffer.byteLength(delta, 'base64'));
+    };
+    const toCaller = (delta: string) => {
+      if (!this.#callerSocket) return;
+      this.#callerSocket.send([delta]);
+      agentMeter.output(Buffer.byteLength(delta, 'base64'));
+    };
 
     if (this.config.OPENAI_TRANSLATION_MODE === 'live') {
       this.#callerOpenAISocket = this.openLiveTranslator(

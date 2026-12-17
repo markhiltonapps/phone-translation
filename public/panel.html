@@ -62,6 +62,11 @@
   .lang.pending { border-style:dashed; }
   #mode { margin-top:14px; padding:10px 14px; border-radius:12px; font-weight:600; background:var(--brand-soft); color:#0a3fb0; }
   #mode.translating { background:var(--cust-soft); color:#4c1fb0; }
+  #delayBox { margin-top:10px; border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-size:.9rem; }
+  #delayBox .delayRow { display:flex; justify-content:space-between; gap:12px; }
+  #delayBox .delayRow + .delayRow { margin-top:4px; }
+  #delayBox span { color:var(--muted); }
+  #delayBox b { font-variant-numeric:tabular-nums; font-weight:600; text-align:right; }
   #captions { min-height:460px; display:flex; flex-direction:column; }
   #captionList { flex:1; overflow-y:auto; max-height:62vh; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
   .bubble { max-width:82%; padding:12px 16px; border-radius:16px; }
@@ -125,6 +130,10 @@
       <p class="section-title" style="margin-top:22px">Translate this call</p>
       <div class="langs" id="langs"></div>
       <div id="mode">No call</div>
+      <div id="delayBox" hidden title="How far the translation runs behind the speaker: when it starts, and how long after they stop it finishes. Measured at the server; the phone network adds a little.">
+        <div class="delayRow"><span>Your words → them</span><b id="delayRep">—</b></div>
+        <div class="delayRow"><span>Their words → you</span><b id="delayCustomer">—</b></div>
+      </div>
       <p class="hint">Tap a language the moment the lead prefers it: they hear "your translator is on" in their language, then only their language. You hear only English.
         Keys: <b>0</b> English, <b>1</b> Spanish, <b>2</b> Hindi, <b>3</b> Mandarin, <b>4</b> Russian.
         From a phone keypad: <b>*1</b>–<b>*4</b>, and <b>*0</b> to turn it off.</p>
@@ -217,6 +226,7 @@ function render() {
   });
   const mode = $('mode');
   mode.classList.toggle('translating', live && current !== 'english');
+  $('delayBox').hidden = !(live && current !== 'english');
   if (!call) mode.textContent = 'No call';
   else if (!live) mode.textContent = 'Languages unlock when the call connects';
   else if (current === 'english') mode.textContent = 'Plain English call (no translation)';
@@ -254,21 +264,50 @@ document.addEventListener('keydown', (e) => {
   if (l) chooseLanguage(l.key);
 });
 
+// ---------- translation delay ----------
+let delays;
+function resetDelays() {
+  delays = { rep: { start: [], end: [] }, customer: { start: [], end: [] } };
+  $('delayRep').textContent = '—';
+  $('delayCustomer').textContent = '—';
+}
+resetDelays();
+const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+function showDelay(m) {
+  const d = delays[m.who];
+  if (!d) return;
+  if (m.startMs !== undefined) d.start.push(m.startMs);
+  if (m.endMs !== undefined) d.end.push(m.endMs);
+  const parts = [];
+  if (d.start.length) parts.push(`starts ${secs(d.start.at(-1))} (avg ${secs(avg(d.start))})`);
+  if (d.end.length) parts.push(`ends ${secs(d.end.at(-1))} after (avg ${secs(avg(d.end))})`);
+  $(m.who === 'rep' ? 'delayRep' : 'delayCustomer').textContent = parts.join(' · ');
+}
+
 // ---------- captions ----------
 let bubbles = [];
 const lastBy = {};
 function clearCaptions() {
   bubbles = [];
+  delete lastBy.rep;
+  delete lastBy.customer;
   $('captionList').querySelectorAll('.bubble').forEach((b) => b.remove());
   $('emptyCaptions').hidden = false;
 }
 function addCaption(m) {
   // English is the main line: the customer's translation, the rep's own words.
   const field = (m.who === 'customer') === (m.kind === 'said') ? 'main' : 'orig';
+  const own = m.kind === 'heard'; // the speaker's own words, not the translation
   const now = Date.now();
   let b = lastBy[m.who];
-  if (!b || now - b.at > 1800 || (!m.partial && b[field])) {
-    b = { who: m.who, main: '', orig: '', at: now, el: document.createElement('div') };
+  // A new bubble starts when the speaker starts a new sentence. The
+  // translation, which runs behind, goes under the sentence it belongs to.
+  let fresh = !b;
+  if (b && own) fresh = b[field] ? (m.partial ? now - b.ownAt > 1800 : true) : false;
+  if (b && !own && !m.partial && b[field]) fresh = true;
+  if (fresh) {
+    b = { who: m.who, main: '', orig: '', at: now, ownAt: 0, el: document.createElement('div') };
     b.el.className = `bubble ${m.who}`;
     b.el.innerHTML = '<div class="who"></div><div class="main"></div><div class="orig"></div>';
     b.el.querySelector('.who').textContent = m.who === 'customer' ? 'Customer' : 'You';
@@ -279,6 +318,7 @@ function addCaption(m) {
   }
   b[field] = m.partial ? b[field] + m.text : m.text;
   b.at = now;
+  if (own) b.ownAt = now;
   b.el.querySelector('.main').textContent = b.main;
   b.el.querySelector('.orig').textContent = b.orig;
   $('emptyCaptions').hidden = true;
@@ -307,6 +347,9 @@ function connectPanel() {
         break;
       case 'caption':
         if (mine()) addCaption(m);
+        break;
+      case 'delay':
+        if (mine()) showDelay(m);
         break;
       case 'ended':
         if (mine() && m.reason) endedReason = m.reason;
@@ -387,6 +430,7 @@ function startCall(c, isIncoming) {
   pendingLang = undefined;
   $('msg').textContent = '';
   clearCaptions();
+  resetDelays();
   c.on('accept', () => {
     callSid = c.parameters.CallSid || callSid;
     setState('online', 'On a call');

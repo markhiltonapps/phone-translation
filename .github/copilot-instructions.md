@@ -22,6 +22,7 @@ Rep panel (`/panel`, needs `FORWARD_TO=client:<name>` + `AGENT_PASSWORD`): calls
 - Outbound: panel `device.connect({dialTo})` -> `POST /incoming-call` (only `From=client:<name>`, number must match `PANEL_DIAL_PREFIXES`) -> `PendingCalls.addRep` -> `<Stream direction=rep>` -> `/intercept` rings the lead (REST) with a ring tone to the rep -> `POST /panel/lead-answer` -> `<Stream direction=lead>` bridges. `POST /panel/lead-status` tells the rep "No answer" if it never connected.
 - Inbound: the existing flow rings the panel; a `NUMBER_LANGUAGES` line marked `=english` (`ENGLISH_LINE`) starts untranslated.
 - `/panel/ws` (password on the first message) gets call state, English captions, and today's translated minutes from `PanelHub`.
+- While translating, the panel shows the translation delay per direction (`src/services/DelayMeter.ts`): how long after a sentence starts the translated voice starts, and how long after the speaker stops it ends. Timings only are logged at info.
 
 ## Commands
 
@@ -56,7 +57,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `public/listen.html` + `/demo/listen` websocket: listen-only link (`/listen#<code>`) for the demo. The presenter page sends a random code with each demo; listeners with that code get the translated audio (and optionally the original), transcripts, and live/idle status. No password, no talking; at most 25 listeners.
 - `src/services/RateLimiter.ts`: per-IP counters and the constant-time password check.
 - `public/index.html` (caller page), `public/agent.html` (answering page).
-- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `contact-center.test.ts` (RingCX-style routing), `demo.test.ts` (demo-only mode), `panel.test.ts` (rep panel), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
+- `tests/`: `call-flow.test.ts` (phone mode), `web-calling.test.ts` (browser mode), `contact-center.test.ts` (RingCX-style routing), `demo.test.ts` (demo-only mode), `panel.test.ts` (rep panel), `delay-meter.test.ts` (panel delay readout), `live-translation.test.ts` (live engine), `audio.test.ts` (codec/resampling), `helpers.ts`. The flow tests run in `turns` mode (`setupVitest.ts`).
 
 ## Agent boundaries
 

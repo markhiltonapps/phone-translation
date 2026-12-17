@@ -116,6 +116,15 @@ export default class PanelHub {
         this.update(interceptor);
         this.broadcast({ event: 'usage', usage: this.usage() });
         break;
+      case 'delay':
+        this.broadcast({
+          event: 'delay',
+          id,
+          who: event.side === 'caller' ? 'customer' : 'rep',
+          startMs: event.startMs,
+          endMs: event.endMs,
+        });
+        break;
       case 'error':
         this.broadcast({ event: 'error', id, message: event.message });
         break;
