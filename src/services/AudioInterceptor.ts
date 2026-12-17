@@ -4,6 +4,7 @@ import WebSocket from 'ws';
 import StreamSocket, { MediaBaseAudioMessage } from '@/services/StreamSocket';
 import { Downsampler, Upsampler, ringbackFrames } from '@/services/audio';
 import DelayMeter from '@/services/DelayMeter';
+import Playout from '@/services/Playout';
 import { Config } from '@/config';
 import { CallerLanguage, ENGLISH_LINE } from '@/languages';
 import { callerToEnglishPrompt, englishToCallerPrompt } from '@/prompts';
@@ -155,6 +156,11 @@ export default class AudioInterceptor {
 
   #agentMeter?: DelayMeter;
 
+  /** Audio queued at Twilio for the caller / lead, and for you. */
+  #callerPlayout = new Playout();
+
+  #agentPlayout = new Playout();
+
   public constructor(options: AudioInterceptorOptions) {
     this.logger = options.logger;
     this.config = options.config;
@@ -239,9 +245,13 @@ export default class AudioInterceptor {
     this.stopUsageClock();
     this.#callerUpsampler = new Upsampler();
     this.#agentUpsampler = new Upsampler();
-    this.#agentFirstAudioTime = undefined;
+    // The lead-in skips the keypress that accepts a call; mid-call, the rep's
+    // first words after switching must not be skipped.
+    this.#agentFirstAudioTime = this.#started ? 0 : undefined;
     this.#callerSocket?.clear();
     this.#agentSocket?.clear();
+    this.#callerPlayout.reset();
+    this.#agentPlayout.reset();
 
     this.#language = language;
     this.logger.info(
@@ -263,7 +273,9 @@ export default class AudioInterceptor {
       .then((frames) => {
         // Still the same language, and the customer is on the line?
         if (this.#closed || this.#language !== language) return;
+        if (!this.#callerSocket) return;
         frames.forEach((f) => this.#callerSocket?.send([f]));
+        this.#callerPlayout.queue(frames.length * 20); // 20 ms frames
       })
       .catch((err) =>
         this.logger.warn({ err }, 'Could not play the translator announcement'),
@@ -287,6 +299,7 @@ export default class AudioInterceptor {
     clearInterval(this.#ringback);
     this.#ringback = undefined;
     this.#agentSocket?.clear();
+    this.#agentPlayout.reset();
   }
 
   private stopUsageClock() {
@@ -430,16 +443,23 @@ export default class AudioInterceptor {
     this.#agentMeter = agentMeter;
 
     // Translated audio of the caller goes to you, and yours to the caller.
-    const toAgent = (delta: string) => {
-      if (!this.#agentSocket) return;
-      this.#agentSocket.send([delta]);
-      callerMeter.output(Buffer.byteLength(delta, 'base64'));
+    // Silence is dropped while the listener is behind, so they stay live.
+    const relay = (
+      stream: StreamSocket | undefined,
+      playout: Playout,
+      delayMeter: DelayMeter,
+      delta: string,
+    ) => {
+      if (!stream) return;
+      const ulaw = playout.trim(Buffer.from(delta, 'base64'));
+      if (!ulaw.length) return;
+      stream.send([ulaw.toString('base64')]);
+      delayMeter.output(ulaw, playout.queue(ulaw.length / 8));
     };
-    const toCaller = (delta: string) => {
-      if (!this.#callerSocket) return;
-      this.#callerSocket.send([delta]);
-      agentMeter.output(Buffer.byteLength(delta, 'base64'));
-    };
+    const toAgent = (delta: string) =>
+      relay(this.#agentSocket, this.#agentPlayout, callerMeter, delta);
+    const toCaller = (delta: string) =>
+      relay(this.#callerSocket, this.#callerPlayout, agentMeter, delta);
 
     if (this.config.OPENAI_TRANSLATION_MODE === 'live') {
       this.#callerOpenAISocket = this.openLiveTranslator(

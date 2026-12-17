@@ -1,5 +1,8 @@
 import { ulawToLinear } from '@/services/audio';
 
+/** Translated audio louder than this (16-bit peak) is speech, not silence. */
+const SOUND_PEAK = 1600;
+
 /** A frame counts as voice above this RMS (0-1), like the /demo page's readout. */
 const VOICE_RMS = 0.03;
 /** Silence this long ends a sentence; voice after it starts a new one. */
@@ -34,8 +37,8 @@ export default class DelayMeter {
   /** Sentence starts still waiting for their translation. */
   #pending: number[] = [];
 
-  /** When the translated audio queued so far will have finished playing. */
-  #playhead = 0;
+  /** When the last translated speech queued so far finishes playing. */
+  #lastSoundEnd = 0;
 
   #endTimer?: ReturnType<typeof setTimeout>;
 
@@ -58,18 +61,30 @@ export default class DelayMeter {
     this.#lastVoiceAt = now;
   }
 
-  /** Translated audio sent to the listener: this many 8 kHz µ-law bytes. */
-  public output(bytes: number) {
-    if (bytes <= 0) return;
-    const now = Date.now();
-    const playStart = Math.max(now, this.#playhead);
+  /**
+   * Translated audio sent to the listener (8 kHz µ-law), and when it will
+   * start playing. The live translator sends silence between sentences too;
+   * only speech counts.
+   */
+  public output(ulaw: Buffer, playAt: number) {
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i < ulaw.length; i += 1) {
+      if (Math.abs(ulawToLinear(ulaw[i])) > SOUND_PEAK) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    }
+    if (first < 0) return;
+    const soundAt = playAt + first / 8; // 8 bytes per millisecond
+    const soundEnd = playAt + (last + 1) / 8;
 
-    if (playStart - this.#playhead > GAP_MS) {
+    if (soundAt - this.#lastSoundEnd > GAP_MS) {
       // A new translated sentence: match it to the oldest sentence waiting.
       this.#measuredSegment = false;
-      const i = this.#pending.findIndex((s) => s <= playStart);
+      const i = this.#pending.findIndex((s) => s <= soundAt);
       if (i >= 0) {
-        const startMs = playStart - this.#pending[i];
+        const startMs = Math.round(soundAt - this.#pending[i]);
         this.#pending.splice(0, i + 1);
         if (startMs < GIVE_UP_MS) {
           this.#measuredSegment = true;
@@ -77,20 +92,22 @@ export default class DelayMeter {
         }
       }
     }
-    this.#playhead = playStart + bytes / 8; // 8 bytes per millisecond
+    this.#lastSoundEnd = soundEnd;
 
-    // Once the translation stops, see how long after the speaker it ended.
+    // Once the translation goes quiet, see how long after the speaker it ended.
     clearTimeout(this.#endTimer);
     this.#endTimer = setTimeout(
       () => this.checkEnd(),
-      this.#playhead - now + GAP_MS,
+      soundEnd - Date.now() + GAP_MS,
     );
   }
 
   private checkEnd() {
     // Still talking when the translation ended? Then it isn't the end.
-    if (!this.#measuredSegment || this.#lastVoiceAt >= this.#playhead) return;
-    const endMs = this.#playhead - this.#lastVoiceAt;
+    if (!this.#measuredSegment || this.#lastVoiceAt >= this.#lastSoundEnd) {
+      return;
+    }
+    const endMs = Math.round(this.#lastSoundEnd - this.#lastVoiceAt);
     if (endMs < GIVE_UP_MS) this.onReading({ endMs });
     this.#measuredSegment = false;
   }

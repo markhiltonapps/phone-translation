@@ -160,3 +160,16 @@ export const ringbackFrames = () => {
   }
   return ringback;
 };
+
+const ULAW_ABS = Int16Array.from({ length: 256 }, (_, i) =>
+  Math.abs(ulawToLinear(i)),
+);
+
+/** Loudest sample (0-32767) in a stretch of 8 kHz µ-law. */
+export const ulawPeak = (ulaw: Buffer, start = 0, end = ulaw.length) => {
+  let peak = 0;
+  for (let i = start; i < end; i += 1) {
+    if (ULAW_ABS[ulaw[i]] > peak) peak = ULAW_ABS[ulaw[i]];
+  }
+  return peak;
+};

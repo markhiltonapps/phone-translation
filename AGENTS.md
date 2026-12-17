@@ -41,6 +41,7 @@ ngrok http 5050         # put the hostname into PUBLIC_HOST
 - `src/routes/agent-call.ts`: your leg (cell or /agent) (`/agent-answer`, `/agent-accepted`, `/agent-status`).
 - `src/routes/intercept.ts`: Media Stream websocket for every leg (caller, you, rep, lead); dials FORWARD_TO or the lead; keypad `*N` switches language.
 - `src/services/AudioInterceptor.ts`: per-call bridge and the two OpenAI sessions, one per direction. `OPENAI_TRANSLATION_MODE=live` (default) uses `gpt-realtime-translate` on `/v1/realtime/translations` (continuous, 24 kHz PCM16, no prompts); `turns` uses `gpt-realtime-2.1` on `/v1/realtime` with `src/prompts.ts` and server VAD.
+- `src/services/Playout.ts`: tracks audio queued at Twilio per outgoing stream. The live translator sends silence nonstop, so anything queued early (the "translator on" announcement, a burst) would delay the rest of the call; silent frames are dropped while more than 100 ms is queued.
 - `src/services/audio.ts`: µ-law codec and 8 kHz <-> 24 kHz resamplers (with a low-pass filter on the way down) for live mode.
 - `src/services/twilio.ts`: Twilio client, signature validation, shared TwiML.
 - `src/services/PendingCalls.ts`: CallSids a signed webhook just connected (gate for `/intercept`).
