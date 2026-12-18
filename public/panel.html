@@ -7,94 +7,142 @@
 <title>Rep panel · Live translation</title>
 <style>
   :root {
-    --ink:#141b34; --muted:#5f6684; --line:#e4e0f5; --bg:#f3f1fb; --navy:#1b1446;
-    --brand:#0b5fff; --brand-soft:#eaf1ff; --cust:#7a3df0; --cust-soft:#f3edff;
-    --danger:#e5484d; --ok:#16a673; --amber:#f5a524;
-    --shadow:0 1px 2px rgba(27,20,70,.06), 0 8px 24px rgba(27,20,70,.08);
+    --ink:#0f1430; --muted:#626a8a; --line:#e6e3f3; --bg:#f4f3fb;
+    --navy:#0d0b2b; --navy2:#1d1660;
+    --brand:#2f6bff; --brand-soft:#eef3ff; --cust:#7c3aed; --cust-soft:#f4efff;
+    --grad:linear-gradient(135deg,#7c3aed 0%,#2f6bff 100%);
+    --danger:#e5484d; --ok:#12a66d; --amber:#f5a524;
+    --shadow:0 1px 2px rgba(15,20,48,.05), 0 12px 32px -8px rgba(15,20,48,.12);
+    --radius:20px;
   }
   * { box-sizing:border-box; }
-  body { margin:0; font:16px/1.5 "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans SC", sans-serif; color:var(--ink); background:var(--bg); min-height:100vh; }
-  header { background:var(--navy); color:#fff; padding:14px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
-  header h1 { font-size:1.15rem; margin:0; font-weight:650; letter-spacing:.2px; }
+  body { margin:0; font:17px/1.5 "Segoe UI Variable Text","Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans SC", sans-serif; color:var(--ink);
+    background:radial-gradient(1200px 500px at 85% -10%, #e9e2ff 0%, transparent 60%), radial-gradient(900px 500px at -10% 110%, #e3ecff 0%, transparent 60%), var(--bg);
+    min-height:100vh; -webkit-font-smoothing:antialiased; }
+  header { background:linear-gradient(100deg,var(--navy) 0%,var(--navy2) 100%); color:#fff; padding:16px 28px; display:flex; align-items:center; gap:18px; flex-wrap:wrap; box-shadow:0 6px 24px -10px rgba(13,11,43,.6); }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .logo { width:40px; height:40px; border-radius:12px; background:var(--grad); display:grid; place-items:center; box-shadow:0 6px 18px -4px rgba(124,58,237,.7); }
+  .logo svg { width:22px; height:22px; }
+  header h1 { font-size:1.18rem; margin:0; font-weight:700; letter-spacing:.2px; line-height:1.15; }
+  header h1 small { display:block; font-size:.74rem; font-weight:500; color:#b9b4e6; letter-spacing:.06em; text-transform:uppercase; }
   header .spacer { flex:1; }
-  .pill { display:inline-flex; align-items:center; gap:8px; padding:5px 12px; border-radius:999px; background:rgba(255,255,255,.12); font-size:.9rem; }
+  .pill { display:inline-flex; align-items:center; gap:8px; padding:7px 14px; border-radius:999px; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.14); font-size:.88rem; }
+  .pill b { font-variant-numeric:tabular-nums; }
   .dot { width:9px; height:9px; border-radius:50%; background:#9aa0b8; flex:none; }
-  .online .dot { background:#3ddc97; }
+  .online .dot { background:#3ddc97; box-shadow:0 0 0 4px rgba(61,220,151,.22); }
   .ringing .dot { background:var(--amber); animation:pulse 1s infinite; }
   @keyframes pulse { 50% { opacity:.3; } }
-  main { max-width:1180px; margin:0 auto; padding:24px; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); padding:22px; }
-  #login { max-width:420px; margin:8vh auto 0; }
-  #login h2 { margin:0 0 4px; font-size:1.3rem; }
-  .sub { color:var(--muted); margin:0 0 18px; font-size:.95rem; }
-  label { display:block; font-weight:600; margin-bottom:6px; }
-  input { font:inherit; width:100%; height:48px; padding:0 14px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); }
-  button { font:inherit; cursor:pointer; border-radius:14px; border:1px solid var(--line); background:#fff; color:var(--ink); padding:12px 18px; transition:transform .08s, background .15s, color .15s, box-shadow .15s; }
+  main { max-width:1320px; margin:0 auto; padding:28px; }
+  .card { background:rgba(255,255,255,.92); backdrop-filter:blur(8px); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:22px; }
+  .card + .card { margin-top:18px; }
+  #login { max-width:440px; margin:10vh auto 0; text-align:center; padding:36px; }
+  #login .logo { width:56px; height:56px; border-radius:16px; margin:0 auto 16px; }
+  #login .logo svg { width:30px; height:30px; }
+  #login h2 { margin:0 0 6px; font-size:1.45rem; }
+  #login label { text-align:left; }
+  .sub { color:var(--muted); margin:0 0 22px; font-size:.95rem; }
+  label { display:block; font-weight:600; margin-bottom:6px; font-size:.92rem; }
+  input { font:inherit; width:100%; height:52px; padding:0 16px; border:1px solid var(--line); border-radius:14px; background:#fff; color:var(--ink); transition:border-color .15s, box-shadow .15s; }
+  input:focus { border-color:#a9b8ff; box-shadow:0 0 0 4px rgba(47,107,255,.12); outline:none; }
+  button { font:inherit; cursor:pointer; border-radius:14px; border:1px solid var(--line); background:#fff; color:var(--ink); padding:12px 18px; display:inline-flex; align-items:center; justify-content:center; gap:8px; transition:transform .08s, background .15s, color .15s, box-shadow .15s, border-color .15s; }
+  button svg { width:18px; height:18px; flex:none; }
   button:active { transform:scale(.98); }
   button:disabled { cursor:not-allowed; opacity:.45; }
   button:focus-visible, input:focus-visible { outline:3px solid #9bbcff; outline-offset:2px; }
-  .primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
-  .go { background:var(--ok); border-color:var(--ok); color:#fff; font-weight:600; }
-  .stop { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:600; }
-  #login .primary { width:100%; margin-top:14px; height:48px; }
-  #app { display:grid; grid-template-columns:minmax(330px, 420px) 1fr; gap:22px; align-items:start; }
-  @media (max-width:860px) { #app { grid-template-columns:1fr; } }
-  .section-title { font-size:.8rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; margin:0 0 10px; }
+  .primary { background:var(--grad); border:0; color:#fff; font-weight:650; box-shadow:0 8px 20px -8px rgba(79,70,229,.8); }
+  .go { background:linear-gradient(135deg,#16b97a,#0e9a63); border:0; color:#fff; font-weight:650; box-shadow:0 8px 20px -8px rgba(18,166,109,.8); }
+  .stop { background:linear-gradient(135deg,#f0565b,#d93a40); border:0; color:#fff; font-weight:650; box-shadow:0 8px 20px -8px rgba(229,72,77,.8); }
+  #login .primary { width:100%; margin-top:16px; height:52px; font-size:1.02rem; }
+  #app { display:grid; grid-template-columns:minmax(360px, 440px) 1fr; gap:24px; align-items:start; }
+  @media (max-width:900px) { #app { grid-template-columns:1fr; } }
+  .section-title { font-size:.76rem; font-weight:750; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; margin:0 0 12px; display:flex; align-items:center; gap:8px; }
   .dial { display:flex; gap:10px; }
-  .dial input { font-size:1.15rem; letter-spacing:.3px; }
-  .dial button { flex:none; min-width:96px; }
-  #callCard { margin-top:18px; border-radius:16px; padding:18px; background:var(--brand-soft); }
-  #callCard.incoming { background:#fff6e5; }
-  .callTop { display:flex; align-items:center; gap:10px; }
-  #callNumber { font-size:1.25rem; font-weight:650; font-variant-numeric:tabular-nums; }
-  #callStatus { color:var(--muted); font-size:.95rem; }
-  #timer { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); font-weight:600; }
-  .row { display:flex; gap:10px; margin-top:14px; }
-  .row button { flex:1; }
+  .dial .field { position:relative; flex:1; }
+  .dial .field svg { position:absolute; left:15px; top:50%; transform:translateY(-50%); width:18px; height:18px; color:var(--muted); }
+  .dial input { font-size:1.2rem; letter-spacing:.4px; padding-left:42px; font-variant-numeric:tabular-nums; }
+  .dial button { flex:none; min-width:110px; height:52px; font-size:1.02rem; }
+  #callCard { margin-top:18px; border-radius:18px; padding:18px; background:linear-gradient(135deg,#f3f6ff,#f7f2ff); border:1px solid #e3e6fb; }
+  #callCard.incoming { background:linear-gradient(135deg,#fff8ea,#fff2dc); border-color:#f6dfb0; }
+  .callTop { display:flex; align-items:center; gap:14px; }
+  .avatar { width:48px; height:48px; border-radius:50%; background:var(--grad); color:#fff; display:grid; place-items:center; flex:none; box-shadow:0 6px 16px -6px rgba(79,70,229,.8); }
+  .avatar svg { width:22px; height:22px; }
+  #callNumber { font-size:1.3rem; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.2; }
+  #callStatus { color:var(--muted); font-size:.92rem; }
+  #timer { margin-left:auto; font:600 1rem/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color:var(--ink); background:#fff; border:1px solid var(--line); border-radius:10px; padding:7px 10px; }
+  .row { display:flex; gap:10px; margin-top:16px; }
+  .row button { flex:1; height:48px; }
   #mute[aria-pressed="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
-  .langs { display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:10px; margin-top:16px; }
-  .lang { display:flex; flex-direction:column; align-items:flex-start; text-align:left; gap:0; padding:12px 14px; border-radius:14px; border:2px solid var(--line); background:#fff; }
-  .lang b { font-size:1.15rem; font-weight:650; }
-  .lang small { color:var(--muted); font-size:.8rem; }
-  .lang kbd { font:600 .72rem/1 ui-monospace, monospace; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:2px 5px; margin-top:6px; }
-  .lang[aria-pressed="true"] { border-color:var(--cust); background:var(--cust-soft); box-shadow:0 0 0 3px rgba(122,61,240,.15); }
-  .lang.english[aria-pressed="true"] { border-color:var(--brand); background:var(--brand-soft); box-shadow:0 0 0 3px rgba(11,95,255,.15); }
-  .lang.pending { border-style:dashed; }
-  #mode { margin-top:14px; padding:10px 14px; border-radius:12px; font-weight:600; background:var(--brand-soft); color:#0a3fb0; }
-  #mode.translating { background:var(--cust-soft); color:#4c1fb0; }
-  #delayBox { margin-top:10px; border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-size:.9rem; }
-  #delayBox .delayRow { display:flex; justify-content:space-between; gap:12px; }
-  #delayBox .delayRow + .delayRow { margin-top:4px; }
-  #delayBox span { color:var(--muted); }
-  #delayBox b { font-variant-numeric:tabular-nums; font-weight:600; text-align:right; }
-  #captions { min-height:460px; display:flex; flex-direction:column; }
-  #captionList { flex:1; overflow-y:auto; max-height:62vh; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
-  .bubble { max-width:82%; padding:12px 16px; border-radius:16px; }
-  .bubble .who { font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px; }
-  .bubble .main { font-size:1.2rem; line-height:1.4; }
-  .bubble .orig { color:var(--muted); font-size:.92rem; margin-top:4px; }
-  .bubble.customer { align-self:flex-start; background:var(--cust-soft); }
+  .langs { display:grid; grid-template-columns:repeat(auto-fill, minmax(116px, 1fr)); gap:10px; }
+  .lang { position:relative; display:flex; flex-direction:column; align-items:flex-start; text-align:left; gap:0; padding:13px 14px; border-radius:16px; border:1.5px solid var(--line); background:#fff; }
+  .lang b { font-size:1.2rem; font-weight:700; line-height:1.25; }
+  .lang small { color:var(--muted); font-size:.8rem; padding-right:22px; }
+  .lang kbd { position:absolute; bottom:10px; right:10px; font:600 .7rem/1 ui-monospace, monospace; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:3px 5px; background:#fafaff; }
+  .lang:not(:disabled):hover { border-color:#c9c2f2; box-shadow:0 6px 16px -10px rgba(79,70,229,.6); }
+  .lang[aria-pressed="true"] { background:var(--grad); border-color:transparent; color:#fff; box-shadow:0 12px 26px -10px rgba(79,70,229,.9); }
+  .lang[aria-pressed="true"] small { color:rgba(255,255,255,.85); }
+  .lang[aria-pressed="true"] kbd { background:rgba(255,255,255,.18); color:#fff; border-color:rgba(255,255,255,.3); }
+  .lang.english[aria-pressed="true"] { background:#0f1430; }
+  .lang.pending { border-style:dashed; border-color:#a78bfa; }
+  #mode { margin-top:14px; padding:12px 16px; border-radius:14px; font-weight:650; background:#f1f2f8; color:var(--muted); display:flex; align-items:center; gap:12px; }
+  #mode.translating { background:var(--grad); color:#fff; box-shadow:0 10px 24px -12px rgba(79,70,229,.9); }
+  .eq { display:none; align-items:flex-end; gap:3px; height:18px; }
+  #mode.translating .eq { display:inline-flex; }
+  .eq i { width:3px; background:#fff; border-radius:2px; animation:eq 1s ease-in-out infinite; }
+  .eq i:nth-child(1){height:40%;animation-delay:-.2s} .eq i:nth-child(2){height:90%;animation-delay:-.5s} .eq i:nth-child(3){height:60%;animation-delay:-.1s} .eq i:nth-child(4){height:80%;animation-delay:-.7s}
+  @keyframes eq { 0%,100% { transform:scaleY(.35); } 50% { transform:scaleY(1); } }
+  .eq i { transform-origin:bottom; }
+  #delayBox { margin-top:12px; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .stat { border:1px solid var(--line); border-radius:14px; padding:12px 14px; background:#fff; }
+  .stat span { display:block; color:var(--muted); font-size:.78rem; font-weight:650; text-transform:uppercase; letter-spacing:.06em; }
+  .stat b { display:block; font-size:1.7rem; font-weight:750; font-variant-numeric:tabular-nums; line-height:1.2; margin-top:2px; background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .stat small { display:block; color:var(--muted); font-size:.78rem; font-variant-numeric:tabular-nums; min-height:1.2em; }
+  #captions { min-height:calc(100vh - 150px); display:flex; flex-direction:column; }
+  .capHead { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; }
+  .capHead .section-title { margin:0; }
+  #liveBadge { display:none; align-items:center; gap:8px; font-size:.78rem; font-weight:750; letter-spacing:.1em; color:#e5484d; background:#fff0f0; border:1px solid #ffd4d5; border-radius:999px; padding:5px 12px; }
+  #liveBadge::before { content:""; width:8px; height:8px; border-radius:50%; background:#e5484d; animation:pulse 1.2s infinite; }
+  body.translating #liveBadge { display:inline-flex; }
+  #captionList { flex:1; overflow-y:auto; max-height:calc(100vh - 230px); display:flex; flex-direction:column; gap:14px; padding:8px 4px 8px 0; scroll-behavior:smooth; }
+  .bubble { max-width:84%; padding:16px 18px; border-radius:20px; animation:rise .25s ease-out; }
+  @keyframes rise { from { opacity:0; transform:translateY(6px); } }
+  .bubble .who { display:flex; align-items:center; gap:8px; font-size:.74rem; font-weight:750; text-transform:uppercase; letter-spacing:.08em; margin-bottom:4px; }
+  .bubble .who em { font-style:normal; font-weight:650; letter-spacing:.04em; text-transform:none; opacity:.75; }
+  .bubble .main { font-size:1.42rem; line-height:1.38; font-weight:500; }
+  .bubble .trans { margin-top:10px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.75); border:1px solid rgba(15,20,48,.06); }
+  .bubble .trans:empty, .bubble .trans.blank { display:none; }
+  .bubble .tlabel { display:block; font-size:.7rem; font-weight:750; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-bottom:2px; }
+  .bubble .orig { font-size:1.16rem; line-height:1.38; color:#2a2f4f; }
+  .bubble.customer { align-self:flex-start; background:var(--cust-soft); border:1px solid #e8defd; border-bottom-left-radius:6px; }
   .bubble.customer .who { color:var(--cust); }
-  .bubble.rep { align-self:flex-end; background:var(--brand-soft); }
+  .bubble.rep { align-self:flex-end; background:var(--brand-soft); border:1px solid #dbe5ff; border-bottom-right-radius:6px; }
   .bubble.rep .who { color:var(--brand); }
-  .empty { color:var(--muted); margin:auto; text-align:center; max-width:420px; }
-  #msg { color:var(--danger); min-height:1.4em; margin:12px 0 0; }
-  .hint { color:var(--muted); font-size:.86rem; margin:16px 0 0; }
+  .empty { color:var(--muted); margin:auto; text-align:center; max-width:440px; }
+  .empty svg { width:64px; height:64px; display:block; margin:0 auto 14px; }
+  .empty b { display:block; color:var(--ink); font-size:1.1rem; margin-bottom:4px; }
+  #msg { color:var(--danger); margin:12px 0 0; font-size:.92rem; }
+  #msg:empty { display:none; }
+  .hint { color:var(--muted); font-size:.8rem; margin:14px 0 0; }
+  .hint kbd { font:600 .72rem/1 ui-monospace, monospace; border:1px solid var(--line); border-radius:5px; padding:2px 4px; background:#fafaff; }
+  @media (max-height:940px) { main { padding:20px 28px; } .hint { display:none; } #callCard { margin-top:14px; } }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Rep panel · Live translation</h1>
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-4-3h-4"/></svg></div>
+    <h1>Live Call Translation<small>Rep console</small></h1>
+  </div>
   <span id="state" class="pill"><span class="dot"></span><span id="stateText">Signed out</span></span>
   <span class="spacer"></span>
-  <span class="pill" id="usage" hidden title="Time spent translating today (what OpenAI bills for)">Translated today: <b id="usageMin">0</b> min · <span id="usageCalls">0</span> calls</span>
+  <span class="pill" id="usage" hidden title="Time spent translating today">Translated today&nbsp;<b id="usageMin">0</b>&nbsp;min · <b id="usageCalls">0</b>&nbsp;calls</span>
 </header>
 
 <main>
   <form id="login" class="card">
-    <h2>Sign in</h2>
-    <p class="sub">Calls run in plain English. Tap a language and the call is translated both ways, live.</p>
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-4-3h-4"/></svg></div>
+    <h2>Live Call Translation</h2>
+    <p class="sub">Calls start in plain English. Tap a language and the call is translated both ways, live.</p>
     <label for="pw">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required minlength="8">
     <button class="primary" type="submit">Go online</button>
@@ -102,48 +150,55 @@
   </form>
 
   <div id="app" hidden>
-    <section class="card" aria-label="Phone">
-      <p class="section-title">Call a lead</p>
-      <form id="dialForm" class="dial">
-        <input id="number" type="tel" inputmode="tel" placeholder="(555) 123-4567" autocomplete="off" aria-label="Phone number">
-        <button id="callBtn" class="go" type="submit">Call</button>
-      </form>
+    <div>
+      <section class="card" aria-label="Phone">
+        <p class="section-title">Call a lead</p>
+        <form id="dialForm" class="dial">
+          <div class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg><input id="number" type="tel" inputmode="tel" placeholder="(555) 123-4567" autocomplete="off" aria-label="Phone number"></div>
+          <button id="callBtn" class="go" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Call</button>
+        </form>
 
-      <div id="callCard" hidden aria-live="polite">
-        <div class="callTop">
-          <div>
-            <div id="callNumber">—</div>
-            <div id="callStatus">—</div>
+        <div id="callCard" hidden aria-live="polite">
+          <div class="callTop">
+            <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></div>
+            <div>
+              <div id="callNumber">—</div>
+              <div id="callStatus">—</div>
+            </div>
+            <span id="timer" hidden>0:00</span>
           </div>
-          <span id="timer" hidden>0:00</span>
+          <div id="incomingRow" class="row" hidden>
+            <button id="answer" class="go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Answer</button>
+            <button id="decline" class="stop">Decline</button>
+          </div>
+          <div id="activeRow" class="row" hidden>
+            <button id="mute" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg><span>Mute</span></button>
+            <button id="hangup" class="stop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:rotate(135deg)"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Hang up</button>
+          </div>
         </div>
-        <div id="incomingRow" class="row" hidden>
-          <button id="answer" class="go">Answer</button>
-          <button id="decline" class="stop">Decline</button>
-        </div>
-        <div id="activeRow" class="row" hidden>
-          <button id="mute" aria-pressed="false">Mute</button>
-          <button id="hangup" class="stop">Hang up</button>
-        </div>
-      </div>
+        <p id="msg" role="alert"></p>
+      </section>
 
-      <p class="section-title" style="margin-top:22px">Translate this call</p>
-      <div class="langs" id="langs"></div>
-      <div id="mode">No call</div>
-      <div id="delayBox" hidden title="How far the translation runs behind the speaker: when it starts, and how long after they stop it finishes. Measured at the server; the phone network adds a little.">
-        <div class="delayRow"><span>Your words → them</span><b id="delayRep">—</b></div>
-        <div class="delayRow"><span>Their words → you</span><b id="delayCustomer">—</b></div>
-      </div>
-      <p class="hint">Tap a language the moment the lead prefers it: they hear "your translator is on" in their language, then only their language. You hear only English.
-        Keys: <b>0</b> English, <b>1</b> Spanish, <b>2</b> Hindi, <b>3</b> Mandarin, <b>4</b> Russian.
-        From a phone keypad: <b>*1</b>–<b>*4</b>, and <b>*0</b> to turn it off.</p>
-      <p id="msg" role="alert"></p>
-    </section>
+      <section class="card" aria-label="Translation">
+        <p class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="15" height="15"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>Translate this call</p>
+        <div class="langs" id="langs"></div>
+        <div id="mode"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="modeText">No call</span></div>
+        <div id="delayBox" hidden title="How far the translation runs behind the speaker. Measured at the server; the phone network adds a little.">
+          <div class="stat"><span>Your words → them</span><b id="delayRep">—</b><small id="delayRepSub"></small></div>
+          <div class="stat"><span>Their words → you</span><b id="delayCustomer">—</b><small id="delayCustomerSub"></small></div>
+        </div>
+        <p class="hint">Tap a language the moment the lead prefers it. They hear "your translator is on" in their language; you hear only English.
+          Keyboard <kbd>0</kbd> English, <kbd>1</kbd>–<kbd>4</kbd> languages · phone keypad <kbd>*1</kbd>–<kbd>*4</kbd>, <kbd>*0</kbd> off.</p>
+      </section>
+    </div>
 
-    <section id="captions" class="card" aria-label="Live captions">
-      <p class="section-title">Live captions (English)</p>
+    <section id="captions" class="card" aria-label="Live conversation">
+      <div class="capHead">
+        <p class="section-title">Live conversation</p>
+        <span id="liveBadge">LIVE TRANSLATION</span>
+      </div>
       <div id="captionList" aria-live="polite">
-        <p class="empty" id="emptyCaptions">Captions appear here while a call is translated. Plain English calls are not transcribed.</p>
+        <p class="empty" id="emptyCaptions"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="eg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#2f6bff"/></linearGradient></defs><rect x="4" y="10" width="36" height="26" rx="8" fill="url(#eg)" opacity=".9"/><rect x="24" y="28" width="36" height="26" rx="8" fill="#fff" stroke="url(#eg)" stroke-width="2.5"/><path d="M14 20h16M14 26h10M34 38h16M34 44h10" stroke-width="3" stroke-linecap="round" stroke="#fff"/><path d="M34 38h16M34 44h10" stroke="url(#eg)" stroke-width="3" stroke-linecap="round"/></svg><b>Both sides of the conversation appear here</b>Each line shows what was said and what the other person heard, in both languages, as the call is translated.</p>
       </div>
     </section>
   </div>
@@ -155,7 +210,7 @@ const $ = (id) => document.getElementById(id);
 const errText = (err) => (err && (err.message || err.description)) || String(err || 'Unknown error');
 
 const LANGS = [
-  { key: 'english', label: 'English', sub: 'No translation', digit: '0' },
+  { key: 'english', label: 'English', sub: 'Off', digit: '0' },
   { key: 'spanish', label: 'Español', sub: 'Spanish', digit: '1' },
   { key: 'chinese', label: '中文', sub: 'Mandarin', digit: '3' },
   { key: 'russian', label: 'Русский', sub: 'Russian', digit: '4' },
@@ -224,13 +279,15 @@ function render() {
     b.setAttribute('aria-pressed', String(live && b.dataset.key === current));
     b.classList.toggle('pending', live && b.dataset.key === pendingLang && pendingLang !== current);
   });
-  const mode = $('mode');
-  mode.classList.toggle('translating', live && current !== 'english');
-  $('delayBox').hidden = !(live && current !== 'english');
-  if (!call) mode.textContent = 'No call';
-  else if (!live) mode.textContent = 'Languages unlock when the call connects';
-  else if (current === 'english') mode.textContent = 'Plain English call (no translation)';
-  else mode.textContent = `Translating live: ${LANG_NAME[current]} ⇄ English`;
+  const translating = live && current !== 'english';
+  $('mode').classList.toggle('translating', translating);
+  document.body.classList.toggle('translating', translating);
+  $('delayBox').hidden = !translating;
+  const modeText = $('modeText');
+  if (!call) modeText.textContent = 'No call';
+  else if (!live) modeText.textContent = 'Languages unlock when the call connects';
+  else if (current === 'english') modeText.textContent = 'Plain English call · no translation';
+  else modeText.textContent = `Translating live · ${LANG_NAME[current]} ⇄ English`;
 }
 
 function buildLangButtons() {
@@ -268,8 +325,10 @@ document.addEventListener('keydown', (e) => {
 let delays;
 function resetDelays() {
   delays = { rep: { start: [], end: [] }, customer: { start: [], end: [] } };
-  $('delayRep').textContent = '—';
-  $('delayCustomer').textContent = '—';
+  for (const id of ['delayRep', 'delayCustomer']) {
+    $(id).textContent = '—';
+    $(`${id}Sub`).textContent = 'Waiting for the first sentence';
+  }
 }
 resetDelays();
 const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -279,10 +338,12 @@ function showDelay(m) {
   if (!d) return;
   if (m.startMs !== undefined) d.start.push(m.startMs);
   if (m.endMs !== undefined) d.end.push(m.endMs);
+  const id = m.who === 'rep' ? 'delayRep' : 'delayCustomer';
+  if (d.start.length) $(id).textContent = secs(d.start.at(-1));
   const parts = [];
-  if (d.start.length) parts.push(`starts ${secs(d.start.at(-1))} (avg ${secs(avg(d.start))})`);
-  if (d.end.length) parts.push(`ends ${secs(d.end.at(-1))} after (avg ${secs(avg(d.end))})`);
-  $(m.who === 'rep' ? 'delayRep' : 'delayCustomer').textContent = parts.join(' · ');
+  if (d.start.length > 1) parts.push(`avg ${secs(avg(d.start))}`);
+  if (d.end.length) parts.push(`ends ${secs(avg(d.end))} after`);
+  $(`${id}Sub`).textContent = parts.length ? parts.join(' · ') : 'behind the speaker';
 }
 
 // ---------- captions ----------
@@ -309,8 +370,14 @@ function addCaption(m) {
   if (fresh) {
     b = { who: m.who, main: '', orig: '', at: now, ownAt: 0, el: document.createElement('div') };
     b.el.className = `bubble ${m.who}`;
-    b.el.innerHTML = '<div class="who"></div><div class="main"></div><div class="orig"></div>';
-    b.el.querySelector('.who').textContent = m.who === 'customer' ? 'Customer' : 'You';
+    b.el.innerHTML = '<div class="who"><span></span><em></em></div><div class="main"></div>'
+      + '<div class="trans blank"><span class="tlabel"></span><div class="orig"></div></div>';
+    const c = myCall();
+    const l = LANGS.find((x) => x.key === (c && c.language)) || LANGS[1];
+    const cust = m.who === 'customer';
+    b.el.querySelector('.who span').textContent = cust ? 'Customer' : 'You';
+    b.el.querySelector('.who em').textContent = cust ? `${l.sub} → English` : `English → ${l.sub}`;
+    b.el.querySelector('.tlabel').textContent = cust ? `They said, in ${l.label}` : `They hear, in ${l.label}`;
     $('captionList').appendChild(b.el);
     bubbles.push(b);
     lastBy[m.who] = b;
@@ -321,6 +388,7 @@ function addCaption(m) {
   if (own) b.ownAt = now;
   b.el.querySelector('.main').textContent = b.main;
   b.el.querySelector('.orig').textContent = b.orig;
+  b.el.querySelector('.trans').classList.toggle('blank', !b.orig);
   $('emptyCaptions').hidden = true;
   const list = $('captionList');
   list.scrollTop = list.scrollHeight;
@@ -451,7 +519,7 @@ function startCall(c, isIncoming) {
     callSid = undefined;
     incoming = false;
     $('mute').setAttribute('aria-pressed', 'false');
-    $('mute').textContent = 'Mute';
+    $('mute').querySelector('span').textContent = 'Mute';
     setState('online', 'Online');
     render();
   };
@@ -492,7 +560,7 @@ $('mute').addEventListener('click', () => {
   const muted = !call.isMuted();
   call.mute(muted);
   $('mute').setAttribute('aria-pressed', String(muted));
-  $('mute').textContent = muted ? 'Unmute' : 'Mute';
+  $('mute').querySelector('span').textContent = muted ? 'Unmute' : 'Mute';
 });
 </script>
 </body>
