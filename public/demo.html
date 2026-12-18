@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Translation demo (no phone line)</title>
+<title>Live Call Translation · Demo</title>
 <style>
   :root {
-    --ink:#141b34; --muted:#5f6684; --line:#e4e0f5; --bg:#f3f1fb; --navy:#1b1446;
-    --brand:#0b5fff; --brand-soft:#eaf1ff; --caller:#7a3df0; --caller-soft:#f3edff;
+    --ink:#0f1430; --muted:#626a8a; --line:#e6e3f3; --bg:#f4f3fb; --navy:#0d0b2b;
+    --brand:#2f6bff; --brand-soft:#eef3ff; --caller:#7c3aed; --caller-soft:#f4efff;
     --danger:#e5484d; --ok:#16a673; --amber:#f5a524;
     --shadow:0 1px 2px rgba(27,20,70,.06), 0 8px 24px rgba(27,20,70,.08);
   }
   * { box-sizing:border-box; }
-  body { margin:0; font:17px/1.5 "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", sans-serif; color:var(--ink);
+  body { margin:0; -webkit-font-smoothing:antialiased; font:17px/1.5 "Segoe UI Variable Text","Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", sans-serif; color:var(--ink);
     background:radial-gradient(1200px 600px at 10% -10%, #e6ddff 0%, transparent 60%), radial-gradient(1000px 500px at 110% 0%, #dbe7ff 0%, transparent 55%), var(--bg);
     min-height:100vh; padding:24px; }
   main { max-width:1180px; margin:0 auto; }
 
   /* header */
-  .top { display:flex; align-items:center; gap:16px; background:var(--navy); color:#fff; border-radius:20px; padding:18px 24px; box-shadow:var(--shadow); margin-bottom:18px; }
-  .logo { flex:none; width:48px; height:48px; border-radius:14px; display:grid; place-items:center; background:linear-gradient(135deg, var(--caller), var(--brand)); }
+  .top { display:flex; align-items:center; gap:16px; background:linear-gradient(100deg,#0d0b2b 0%,#1d1660 100%); color:#fff; border-radius:20px; padding:18px 24px; box-shadow:var(--shadow); margin-bottom:18px; }
+  .logo { flex:none; width:48px; height:48px; border-radius:14px; display:grid; place-items:center; background:linear-gradient(135deg, var(--caller), var(--brand)); box-shadow:0 6px 18px -4px rgba(124,58,237,.7); }
   .logo svg { width:28px; height:28px; }
   .top h1 { font-size:1.5rem; line-height:1.2; margin:0; letter-spacing:-.01em; }
   .top .tag { margin:2px 0 0; color:#c9c1f2; font-size:.95rem; }
@@ -42,7 +42,7 @@
   button:active:not(:disabled) { transform:translateY(1px); }
   button:focus-visible { outline:3px solid #9bbcff; outline-offset:2px; }
   button:disabled { opacity:.45; cursor:default; }
-  .primary { background:linear-gradient(135deg, var(--brand), #3d7bff); border:0; color:#fff; font-weight:700; padding:12px 28px; box-shadow:0 6px 16px rgba(11,95,255,.28); }
+  .primary { background:linear-gradient(135deg,#7c3aed 0%,#2f6bff 100%); border:0; color:#fff; font-weight:700; padding:12px 28px; box-shadow:0 8px 20px -8px rgba(79,70,229,.8); }
 
   /* live */
   #live { display:none; padding:20px 24px 24px; }
@@ -148,7 +148,7 @@
   <header class="top">
     <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M15 9h5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-4-3h-3a2 2 0 0 1-2-2v-1"/></svg></div>
     <div>
-      <h1>Live call translation</h1>
+      <h1>Live Call Translation</h1>
       <p class="tag"><span class="langName">Spanish</span> ⇄ English, while people talk</p>
     </div>
     <span class="livePill"><i></i>LIVE</span>
@@ -159,7 +159,7 @@
     <div class="fields">
       <div>
         <label for="password">Demo password</label>
-        <input id="password" type="password" autocomplete="current-password" placeholder="DEMO_PASSWORD from your .env">
+        <input id="password" type="password" autocomplete="current-password" placeholder="Demo password">
       </div>
       <div>
         <label for="lang">Caller's language</label>
